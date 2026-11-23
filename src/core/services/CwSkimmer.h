@@ -26,6 +26,19 @@ struct SkimmerConfig {
   double maxHz = 4000.0;  // CW lives in the low audio; nothing above is decoded
 };
 
+// Which decoder turns a channel's signal into text. Both share everything else
+// (waterfall, channel detection, de-duplication, callsign validation).
+//   Classic — the hand-built chain: tone probability -> Viterbi keying ->
+//             dit/dah timing -> Morse table. Instant, no dependencies.
+//   DeepCw  — e04's DeepCW neural (CTC) model. Copies weaker signals and odd
+//             fists, but its text trails the audio by ~2-3 s and it needs ONNX
+//             Runtime and the model file (see loadDeepCwModel).
+enum class SkimmerDecoder { Classic = 0, DeepCw = 1 };
+
+namespace deepcw {
+class Model;
+}
+
 // A toolkit-neutral "CW Skimmer": fed mono rig audio, it runs a sliding STFT to
 // produce a waterfall and, on every active carrier in the passband at once,
 // tracks the keying envelope and decodes Morse (à la VE3NEA's CW Skimmer,
@@ -62,6 +75,11 @@ class CwSkimmer {
   void start(const SkimmerConfig& cfg);
   void stop();
   bool isRunning() const { return running_.load(); }
+
+  // Block until every sample pushed so far has been analysed (and its results
+  // posted). For offline tools that feed audio faster than real time and need
+  // a deterministic result; the GUI never calls it.
+  void drain();
 
   // Detection gating level, in dB above the default. 0 keeps the normal
   // sensitivity; raising it requires stronger signals to spawn a channel and be
@@ -121,6 +139,22 @@ class CwSkimmer {
     filterBwHz_.store(hz, std::memory_order_relaxed);
   }
 
+  // Select the text decoder. Thread-safe and live: the worker picks the change
+  // up within one audio block, with no restart — each channel just starts
+  // showing the other decoder's text (DeepCW first re-reads the last ~12 s of
+  // audio it has buffered, so it does not start cold). Asking for DeepCw while
+  // it is unavailable silently keeps the classic decoder running. Persisted by
+  // the shell.
+  void setDecoder(SkimmerDecoder d) {
+    decoder_.store(static_cast<int>(d), std::memory_order_relaxed);
+  }
+
+  // Load the DeepCW model (`path` is the .onnx; its metadata is `path`.json).
+  // Returns false, with a human-readable reason in *why, if this build has no
+  // ONNX Runtime or the model is missing/unsuitable. Thread-safe.
+  bool loadDeepCwModel(const std::string& path, std::string* why = nullptr);
+  bool deepCwAvailable() const;
+
   // Feed decoded PCM (int16, interleaved). Called from the audio worker thread;
   // downmixes to mono and queues it. No-op when not running or when the rate
   // does not match the configured one.
@@ -142,6 +176,7 @@ class CwSkimmer {
       0.0f};  // minimum per-channel SNR (dB); see setMinSnr
   std::atomic<bool> knownOnly_{
       false};                     // Paranoid: surface only DB-confirmed calls
+  std::atomic<int> decoder_{0};  // SkimmerDecoder; see setDecoder
   std::atomic<int> bwNormDb_{0};  // waterfall dim per octave of narrowing (dB)
   std::atomic<int> bwNormRefHz_{2800};  // passband width treated as 0 dB
   std::atomic<int> bwOffsetDb_{0};      // constant waterfall level trim (dB)
@@ -151,6 +186,8 @@ class CwSkimmer {
   std::mutex mu_;
   std::condition_variable cv_;
   std::vector<float> queue_;  // mono samples awaiting analysis
+  bool busy_ = false;         // worker is analysing a chunk (guarded by mu_)
+  std::condition_variable idleCv_;  // signalled when the worker goes idle
   int rate_ = 0;              // configured rate (guards pushPcm)
 
   // Master-callsign list (SCP). An immutable set behind a shared_ptr so the
@@ -158,6 +195,8 @@ class CwSkimmer {
   // new one under the mutex without disturbing an in-flight decode.
   std::shared_ptr<const std::unordered_set<std::string>> callDb_;
   mutable std::mutex dbMu_;
+  // The loaded DeepCW model (null = unavailable), swapped the same way.
+  std::shared_ptr<const deepcw::Model> nnModel_;
 
   // Liveness token for posted closures (see the other services): recreated on
   // each start so a late callback from a previous session is dropped.

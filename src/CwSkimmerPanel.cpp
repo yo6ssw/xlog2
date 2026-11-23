@@ -137,6 +137,20 @@ CwSkimmerPanel::CwSkimmerPanel() : Gtk::Box(Gtk::Orientation::VERTICAL) {
   });
   append(*knownOnly_);
 
+  // --- decoder: the classic chain, or the DeepCW neural model -------------
+  auto* decBox = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL);
+  decBox->set_spacing(6);
+  decBox->append(*Gtk::make_managed<Gtk::Label>("Decoder"));
+  decoder_ = Gtk::make_managed<Gtk::DropDown>(
+      Gtk::StringList::create({"Classic", "DeepCW (neural)"}));
+  decoder_->set_hexpand(true);
+  decoder_->set_sensitive(false);  // until the model loads (see setDeepCwInfo)
+  decoder_->property_selected().signal_changed().connect([this]() {
+    if (!updatingDecoder_) signalDeepCw_.emit(decoder_->get_selected() == 1);
+  });
+  decBox->append(*decoder_);
+  append(*decBox);
+
   // --- decode list: store -> selection -> view ---------------------------
   store_ = Gio::ListStore<SkimmerItem>::create();
   selection_ = Gtk::SingleSelection::create(store_);
@@ -440,6 +454,21 @@ void CwSkimmerPanel::setKnownOnly(bool on) {
   updatingKnown_ = true;
   knownOnly_->set_active(on);
   updatingKnown_ = false;
+}
+
+void CwSkimmerPanel::setDeepCw(bool on) {
+  updatingDecoder_ = true;
+  decoder_->set_selected(on ? 1 : 0);
+  updatingDecoder_ = false;
+}
+
+void CwSkimmerPanel::setDeepCwInfo(bool available, const std::string& why) {
+  decoder_->set_sensitive(available);
+  decoder_->set_tooltip_text(
+      available ? "Classic decodes instantly; DeepCW copies weaker signals "
+                  "but its text trails the audio by a couple of seconds."
+                : "DeepCW is unavailable: " + why);
+  if (!available) setDeepCw(false);
 }
 
 void CwSkimmerPanel::setCallDbInfo(bool loaded, std::size_t count) {

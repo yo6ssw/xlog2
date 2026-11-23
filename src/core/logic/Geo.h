@@ -52,6 +52,12 @@ XY equirect(LatLon p);
 // or unreadable file, so the map degrades gracefully to a bare graticule.
 std::vector<std::vector<LatLon>> loadCoastline(const std::string& path);
 
+// First existing copy of a bundled data file (`name` is relative, e.g.
+// "coastline.txt" or "deepcw/model_narrow.onnx") among the standard locations:
+// $XDG_DATA_HOME/xlog2, the install prefix's share/xlog2, /usr/local/share/xlog2,
+// /usr/share/xlog2, ./data. Returns "" if none is present.
+std::string dataFilePath(const std::string& name);
+
 // First existing coastline path among the standard locations ($XDG_DATA_HOME,
 // /usr/share/xlog2, ./data), or "" if none is present.
 std::string defaultCoastlinePath();

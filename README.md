@@ -53,7 +53,10 @@ you can switch between them freely.
   labels plus a per-signal decode table (frequency / WPM / text / call), with
   Gate and Min-SNR controls. Decoded callsigns are validated/corrected against an
   optional Super-Check-Partial list (drop a `MASTER.SCP` at
-  `$XDG_DATA_HOME/xlog2/master.scp`), with a "calls in database only" mode. See
+  `$XDG_DATA_HOME/xlog2/master.scp`), with a "calls in database only" mode. A
+  *Decoder* selector switches live between the built-in classic decoder and the
+  [DeepCW](https://github.com/e04/deepcw-engine) neural model, which copies
+  weaker signals (needs a build with ONNX Runtime). See
   [docs/cw-skimmer-decoder.md](docs/cw-skimmer-decoder.md) for how it works.
 - **LoTW** — *Upload* signs/submits new QSOs via ARRL's `tqsl`; *Download
   confirmations* fetches confirmed QSOs and marks matches (call+band+mode+date).

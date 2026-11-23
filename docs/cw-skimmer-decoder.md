@@ -101,9 +101,14 @@ so the decimation phase stays continuous.
 
 ### 3.2 Sliding STFT → waterfall + noise floor + channel detection
 
-A Hann-windowed FFT is computed every `hop` (= `fftSize/8`, ~5 ms steps) by a
-small dependency-free iterative radix-2 `fft()`. `fftSize` is sized for ~43 ms /
-~23 Hz bins at the working rate (≈512 pts @ 12 kHz, ≈2048 @ 48 kHz native).
+A Hann-windowed FFT is computed every `hop` (= `fftSize/8`) by a small
+dependency-free iterative radix-2 `fft()`. `fftSize` is the first power of two
+at or above 43 ms of audio, which works out to:
+
+| Working rate | `fftSize` | Window | Bin | `hop` |
+|---|---|---|---|---|
+| 12 kHz (48 kHz stream ÷4) | 1024 | 85 ms | 11.7 Hz | 128 samples = 10.7 ms |
+| 8 kHz (not decimated) | 512 | 64 ms | 15.6 Hz | 64 samples = 8 ms |
 
 From each FFT frame:
 
@@ -184,7 +189,8 @@ as a streaming Viterbi over the `pOn` sequence:
   (`dOn`/`dOff`, renormalised each frame) and two back-pointer ring buffers
   (`fromOn`/`fromOff`, length `kViterbiLag` = 32) are maintained.
 - **Fixed-lag finalisation:** the key state of the frame `kViterbiLag` ago is
-  committed by back-tracking the current best path to it. 32 frames (~160 ms) of
+  committed by back-tracking the current best path to it. 32 frames (~340 ms at
+  12 kHz, ~256 ms at 8 kHz) of
   look-ahead is enough that the segmentation at that lag is stable. This is the
   decode's intrinsic latency.
 
@@ -371,8 +377,8 @@ already-decoded text.
 
 ## 6. Operator controls
 
-Both panels (Qt `QtCwSkimmerPanel`, gtkmm `CwSkimmerPanel`) expose two sliders and
-a checkbox. Each is a thread-safe atomic the worker reads every frame, so changes
+Both panels (Qt `QtCwSkimmerPanel`, gtkmm `CwSkimmerPanel`) expose two sliders,
+a checkbox and the decoder selector (§10). Each is a thread-safe atomic the worker reads every frame, so changes
 take effect live and survive a stop/start; all persist in the `[skimmer]`
 settings group.
 
@@ -431,10 +437,10 @@ All in `CwSkimmer::worker()` unless noted. Values are at the ~12 kHz working rat
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `fftSize` | `nextPow2(rate·0.043)` | ~43 ms window, ~23 Hz bins (channelization only) |
-| `hop` | `fftSize/8` | ~5 ms STFT step |
+| `fftSize` | `nextPow2(rate·0.043)` | 1024 pts: 85 ms window, 11.7 Hz bins (channelization only) |
+| `hop` | `fftSize/8` | 10.7 ms STFT step |
 | low-pass cutoff | 70 Hz | per-channel receiver bandwidth (envelope time resolution) |
-| `kViterbiLag` | 32 frames | keying look-ahead (~160 ms decode latency) |
+| `kViterbiLag` | 32 frames | keying look-ahead (~340 ms decode latency) |
 | `kZ0` / `kZs` | 6 dB / 4 dB | tone-present logistic midpoint / softness |
 | `kLogStay` / `kLogFlip` | log .94 / log .06 | HMM self-transition / flip cost |
 | `spawnPersist` | 3 frames | peak persistence before a channel spawns |
@@ -463,8 +469,6 @@ All in `CwSkimmer::worker()` unless noted. Values are at the ~12 kHz working rat
   *as strong as* the signal, per-channel SNR can't separate them and only the
   dictionary check rejects the junk. With a list loaded, Paranoid mode closes
   most of that gap.
-- **Single passband, not wideband IQ.** This decodes the rig's audio passband
-  (a few kHz), not a whole band like an SDR-fed skimmer.
 - **Single passband, not wideband IQ.** This decodes the rig's audio passband
   (a few kHz), not a whole band like an SDR-fed skimmer.
 - **Frequency resolution.** Two genuinely independent stations closer than the
@@ -504,3 +508,154 @@ dictionary check** — is also implemented (§3.7): decoded callsigns are valida
 and edit-distance-corrected against an optional `MASTER.SCP`, with a Paranoid
 mode that surfaces only DB-confirmed calls. This is what closes the heavy-QRN gap
 that pure DSP can't.
+
+---
+
+## 10. The DeepCW decoder (alternative, neural)
+
+Everything above describes the **classic** decoder. The skimmer can instead take
+a channel's text from **DeepCW**, e04's neural Morse decoder
+(<https://github.com/e04/deepcw-engine>, MIT), selected live with the panel's
+**Decoder** dropdown (`[skimmer] decoder = classic|deepcw`,
+`CwSkimmer::setDecoder`). The code is `src/core/services/DeepCwDecoder.{h,cpp}`.
+
+### 10.1 What changes and what doesn't
+
+Only *where a channel's text comes from* changes. The waterfall, channel
+detection (§3.2), de-duplication and ghost suppression (§4), aging, callsign
+extraction and master-list correction (§3.7), Paranoid mode and the Gate /
+Min-SNR controls are shared.
+
+The classic chain **keeps running on every channel in both modes**. In DeepCW
+mode it is a shadow that still supplies what the rest of the skimmer needs and
+the model does not give: the keying history used for ghost detection, the speed
+(WPM) estimate, and carrier presence. Its text is still accumulated, so
+switching back to classic shows a full line immediately. Conversely each channel
+buffers DeepCW's input features in both modes, so switching *to* DeepCW decodes
+the last ~12 s of every live channel instead of starting cold.
+
+Differences in DeepCW mode:
+
+| Aspect | Classic | DeepCW |
+|---|---|---|
+| Latency | ~0.3 s | 2–3 s (text is committed ~2 s behind the newest audio, in bursts about once a second) |
+| Evidence to surface a channel | 2 characters of ≥ 2 elements | 2 committed characters other than E/T |
+| Idle timer (30 s drop, Paranoid drop) | frames since the last classic character | frames since the last committed DeepCW character |
+| Callsign-correction confidence (`conf`) | `'0'` for edit-distance-recovered characters | `'0'` when the blended posterior of the character is < 0.9 |
+| Min SNR | keying forced to silence | the model is not run for that channel |
+
+### 10.2 The model
+
+`model_narrow.onnx` (1.2 MB, bundled in `data/deepcw/`, installed by `xlog2-data`
+to `share/xlog2/deepcw/`, located with `geo::dataFilePath`). It is the upstream
+"narrow-band model for multi-channel decoding": the input is a spectrogram of
+**three 12.5 Hz bins with the carrier in the middle one** (nominally 787.5 / 800
+/ 812.5 Hz of 3200 Hz audio, 256-point Hann window = 80 ms, hop 48 = 15 ms),
+normalised as `log1p(magnitude / noise)` where `noise` is the window's
+90th-percentile magnitude divided by the Rayleigh factor. The output is one row
+of 42 log-probabilities (`, . / 0-9 ? A-Z`, space, CTC blank) per **two** input
+rows (30 ms). Time and batch axes are dynamic. `Model::load` reads the
+`.onnx.json` metadata and refuses a model whose geometry differs from what the
+feature extractor produces.
+
+It runs through **ONNX Runtime**, an optional build dependency
+(`-DXLOG_DEEPCW=ON`, pkg-config `libonnxruntime`). Without it the decoder
+compiles to a stub, `loadDeepCwModel` fails, and both panels grey the selector
+out with the reason as its tooltip; a stored `decoder = deepcw` then quietly
+runs classic (the setting is left alone).
+
+### 10.3 Features: straight from the channel's baseband
+
+The reference decoder shifts nothing — it expects the tone already at 800 Hz in
+3200 Hz audio. Doing that per channel (frequency-shift, resample, 256-point FFT
+for three bins) would be wasteful, so `deepcw::Features` computes the same three
+numbers from the channel's complex baseband:
+
+1. mix the working-rate audio with the carrier (the FFT peak, refined by a
+   parabolic fit of the log magnitudes — the model's bins are only 12.5 Hz
+   wide, about one of our FFT bins);
+2. low-pass and decimate to **200 Hz** complex (÷60 from 12 kHz, ÷40 from 8 kHz;
+   Hann-windowed sinc, flat to ~40 Hz, down by 160 Hz);
+3. every 3 samples (15 ms) take a 16-sample Hann DFT (80 ms) at −12.5 / 0 /
+   +12.5 Hz.
+
+This was checked against the reference path on synthetic CW at several pitches,
+speeds and SNRs: the normalised spectrograms correlate at 1.0000 and the decoded
+text is identical. The working rate must be a multiple of 200 Hz, which holds
+for 8, 12 and 16 kHz; at any other rate (e.g. a 44.1 kHz stream, which is not
+decimated) DeepCW is unavailable and classic runs.
+
+A carrier-frequency error of up to ±16 Hz made no difference in testing; at
+±20 Hz the decode falls apart.
+
+### 10.4 Streaming
+
+The model is not causal, so the stream is decoded the way the reference does it
+(`deepcw::Stitcher` is a port of its `PosteriorStitcher`): about once a second
+(`kTickRows`, staggered per channel) the model is re-run over a sliding window of
+up to 12 s, and the overlapping windows' log-probabilities are averaged per
+frame, weighted by how far the frame sits from the window's edges (frames near
+an edge saw less context). Each character class is first dilated by one frame so
+the same character landing a frame apart in two windows reinforces itself.
+Greedy CTC over the blended scores gives the text; a blank run of ≥ 2 s between
+two characters is promoted to a word space. Characters ending more than 2 s
+before the newest window's edge are **committed**; the rest is a provisional
+tail that may still change.
+
+Only committed text is surfaced. Both panels rebuild a channel's full transcript
+on the assumption that its text only ever grows at the end, which the
+provisional tail does not honour — showing it would cut the latency to ~1 s but
+needs a separate "provisional" field through `onChannel` and the panels.
+
+Inference runs **inline on the skimmer worker** — no extra thread. One window
+costs ~3 ms on one core of the development machine (measured: 0.5 ms for 2 s,
+3.3 ms for 12 s), so a full 40-channel passband is under 20 % of a core; batching
+several channels into one run was measured and is no faster per channel. The
+model takes ~50 ms to load, once, at startup.
+
+After a pause (a channel gated off by Min SNR for more than ~6 s) or a decoder
+switch, the stitcher is rebuilt and the buffered audio re-read.
+
+### 10.5 How well it copies
+
+Synthetic machine-sent CW (a 68-character line, 24 wpm, white noise, SNR in a
+2500 Hz bandwidth). The DeepCW column is the character error rate over three
+noise seeds, measured with a Python prototype of this exact pipeline (baseband
+features + the reference stitcher); the classic column is one run of
+`xlog2-cwdecode` on the same kind of file:
+
+| SNR | DeepCW | Classic |
+|---|---|---|
+| +10 dB | 0 % | clean, but the first word is lost (cold start) |
+| −6 dB | 0 % | unreadable |
+| −9 dB | 2.5 % | unreadable |
+| −12 dB | 24 % | not measured |
+| −15 dB | 85 % | not measured |
+
+Through the real skimmer (`xlog2-cwdecode --decoder deepcw`, one file each) the
++10 and −6 dB lines came out perfect and the −9 dB line had a handful of errors,
+all at the very start (`TQ DE YO65W …` for `CQ CQ DE YO6SSW …`) — the channel
+has to be detected before anything is buffered for it. Noise alone produces no
+text. Real-band behaviour (QSB, QRM, hand keying) has not been measured yet.
+
+### 10.6 The test harness
+
+`xlog2-cwdecode [--decoder classic|deepcw] [--model F] [--scp F] [--gate dB]
+[--min-snr dB] file.wav` (built, not installed) runs a 16-bit WAV through the
+same `CwSkimmer` the GUI uses, faster than real time, and prints each channel's
+pitch, speed, call and text. `CwSkimmer::drain()` exists for it: it blocks until
+everything pushed so far has been analysed, which makes the output
+deterministic. Use it to A/B the decoders on a recording and to confirm that a
+change to the skimmer left the classic output byte-identical.
+
+### 10.7 Limitations
+
+- 2–3 s behind the audio, and the provisional tail is not shown (§10.4).
+- Speed (WPM) and ghost detection still come from the classic shadow, so on a
+  signal too weak for the classic chain the WPM column is unreliable — and a
+  channel only exists at all if its carrier cleared the spawn threshold (Gate).
+- ONNX Runtime is packaged by Ubuntu only from 25.04 on, so builds for 24.04
+  have no DeepCW.
+- Debian/Ubuntu's ONNX Runtime prints ~600 harmless "Schema error … already
+  registered" lines on stderr when the first session is created; `Model::load`
+  silences stderr around that call.

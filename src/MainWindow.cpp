@@ -13,6 +13,7 @@
 #include <stdexcept>
 
 #include "Adif.h"
+#include "Geo.h"
 #include "LogPage.h"
 #include "SettingsDialog.h"
 #include "Statistics.h"
@@ -289,6 +290,18 @@ MainWindow::MainWindow()
     cfg().skimmerKnownOnly = on;
     skimmer_.setKnownCallsOnly(on);
   });
+  skimmerPanel_.signalDeepCw().connect([this](bool on) {
+    cfg().skimmerDecoder = on ? "deepcw" : "classic";
+    skimmer_.setDecoder(on ? SkimmerDecoder::DeepCw : SkimmerDecoder::Classic);
+  });
+  // DeepCW model for the skimmer's neural decoder (bundled in xlog2-data).
+  // Optional: without it, or without ONNX Runtime, the choice is greyed out.
+  {
+    std::string why;
+    const bool ok = skimmer_.loadDeepCwModel(
+        geo::dataFilePath("deepcw/model_narrow.onnx"), &why);
+    skimmerPanel_.setDeepCwInfo(ok, why);
+  }
   // Master-callsign list (Super Check Partial), used to validate/correct
   // decoded callsigns. Optional: drop a MASTER.SCP at
   // $XDG_DATA_HOME/xlog2/master.scp.
@@ -1069,6 +1082,14 @@ void MainWindow::applySettings(const Settings& s) {
   skimmer_.setMinSnr(static_cast<float>(cfg().skimmerMinSnr));
   skimmerPanel_.setKnownOnly(cfg().skimmerKnownOnly);
   skimmer_.setKnownCallsOnly(cfg().skimmerKnownOnly);
+  {
+    // A stored "deepcw" only takes effect if the model actually loaded.
+    const bool deep =
+        cfg().skimmerDecoder == "deepcw" && skimmer_.deepCwAvailable();
+    skimmerPanel_.setDeepCw(deep);
+    skimmer_.setDecoder(deep ? SkimmerDecoder::DeepCw
+                             : SkimmerDecoder::Classic);
+  }
   skimmer_.setBandwidthNorm(cfg().skimmerBwNormDb, cfg().skimmerBwNormRefHz,
                             cfg().skimmerBwOffsetDb);
 
@@ -1369,6 +1390,14 @@ void MainWindow::applySkimmerConfig() {
   skimmer_.setMinSnr(static_cast<float>(cfg().skimmerMinSnr));
   skimmerPanel_.setKnownOnly(cfg().skimmerKnownOnly);
   skimmer_.setKnownCallsOnly(cfg().skimmerKnownOnly);
+  {
+    // A stored "deepcw" only takes effect if the model actually loaded.
+    const bool deep =
+        cfg().skimmerDecoder == "deepcw" && skimmer_.deepCwAvailable();
+    skimmerPanel_.setDeepCw(deep);
+    skimmer_.setDecoder(deep ? SkimmerDecoder::DeepCw
+                             : SkimmerDecoder::Classic);
+  }
   skimmer_.setBandwidthNorm(cfg().skimmerBwNormDb, cfg().skimmerBwNormRefHz,
                             cfg().skimmerBwOffsetDb);
   if (cfg().skimmerVisible) startSkimmer();

@@ -14,6 +14,7 @@ class QStandardItem;
 class QSlider;
 class QLabel;
 class QCheckBox;
+class QComboBox;
 class QPlainTextEdit;
 class SkimmerWaterfall;  // defined in the .cpp (plain QWidget, no moc needed)
 
@@ -40,11 +41,17 @@ class QtCwSkimmerPanel : public QWidget {
   void setKnownOnly(bool on);
   // Label the Paranoid checkbox with the loaded DB size, or disable it if none.
   void setCallDbInfo(bool loaded, std::size_t count);
+  // Decoder choice: false = classic, true = DeepCW (neural).
+  void setDeepCw(bool on);
+  // Enable the DeepCW choice, or grey the selector out with `why` as its
+  // tooltip when the neural decoder can't be used.
+  void setDeepCwInfo(bool available, const std::string& why);
 
  signals:
   void gateChanged(int db);    // operator moved the detection-gate slider
   void minSnrChanged(int db);  // operator moved the per-channel min-SNR slider
   void knownOnlyChanged(bool on);  // operator toggled the "DB calls only" box
+  void deepCwChanged(bool on);     // operator picked a decoder (true = DeepCW)
 
  private:
   // Open a popup showing the channel's complete decoded text (more than the
@@ -57,6 +64,7 @@ class QtCwSkimmerPanel : public QWidget {
   QSlider* snr_ = nullptr;
   QLabel* snrLabel_ = nullptr;
   QCheckBox* knownOnly_ = nullptr;
+  QComboBox* decoder_ = nullptr;
   QTableView* table_ = nullptr;
   QStandardItemModel* model_ = nullptr;
   // id -> the row's first item, so a row can be found (item->row()) and updated

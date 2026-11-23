@@ -42,6 +42,7 @@
 #include <sstream>
 
 #include "Adif.h"
+#include "Geo.h"
 #include "IniFile.h"
 #include "LogPagePresenter.h"
 #include "QtCwSkimmerPanel.h"
@@ -209,6 +210,12 @@ QtMainWindow::QtMainWindow()
             cfg().skimmerKnownOnly = on;
             skimmer_.setKnownCallsOnly(on);
           });
+  connect(skimmerPanel_, &QtCwSkimmerPanel::deepCwChanged, this,
+          [this](bool on) {
+            cfg().skimmerDecoder = on ? "deepcw" : "classic";
+            skimmer_.setDecoder(on ? SkimmerDecoder::DeepCw
+                                   : SkimmerDecoder::Classic);
+          });
   mapDock_ = new QDockWidget("World map", this);
   mapDock_->setObjectName("mapDock");
   mapPanel_ = new QtMapPanel;
@@ -223,6 +230,14 @@ QtMainWindow::QtMainWindow()
     const std::size_t n = skimmer_.loadCallsignDb(
         envPath("XDG_DATA_HOME", ".local/share") + "/master.scp");
     skimmerPanel_->setCallDbInfo(n > 0, n);
+  }
+  // DeepCW model for the skimmer's neural decoder (bundled in xlog2-data).
+  // Optional: without it, or without ONNX Runtime, the choice is greyed out.
+  {
+    std::string why;
+    const bool ok = skimmer_.loadDeepCwModel(
+        geo::dataFilePath("deepcw/model_narrow.onnx"), &why);
+    skimmerPanel_->setDeepCwInfo(ok, why);
   }
 
   buildMenus();
@@ -1334,6 +1349,14 @@ void QtMainWindow::applySettings(const Settings& s) {
   skimmer_.setMinSnr(static_cast<float>(cfg().skimmerMinSnr));
   skimmerPanel_->setKnownOnly(cfg().skimmerKnownOnly);
   skimmer_.setKnownCallsOnly(cfg().skimmerKnownOnly);
+  {
+    // A stored "deepcw" only takes effect if the model actually loaded.
+    const bool deep =
+        cfg().skimmerDecoder == "deepcw" && skimmer_.deepCwAvailable();
+    skimmerPanel_->setDeepCw(deep);
+    skimmer_.setDecoder(deep ? SkimmerDecoder::DeepCw
+                             : SkimmerDecoder::Classic);
+  }
   skimmer_.setBandwidthNorm(cfg().skimmerBwNormDb, cfg().skimmerBwNormRefHz,
                             cfg().skimmerBwOffsetDb);
 
@@ -1438,6 +1461,14 @@ void QtMainWindow::loadSettings() {
   skimmer_.setMinSnr(static_cast<float>(cfg().skimmerMinSnr));
   skimmerPanel_->setKnownOnly(cfg().skimmerKnownOnly);
   skimmer_.setKnownCallsOnly(cfg().skimmerKnownOnly);
+  {
+    // A stored "deepcw" only takes effect if the model actually loaded.
+    const bool deep =
+        cfg().skimmerDecoder == "deepcw" && skimmer_.deepCwAvailable();
+    skimmerPanel_->setDeepCw(deep);
+    skimmer_.setDecoder(deep ? SkimmerDecoder::DeepCw
+                             : SkimmerDecoder::Classic);
+  }
   skimmer_.setBandwidthNorm(cfg().skimmerBwNormDb, cfg().skimmerBwNormRefHz,
                             cfg().skimmerBwOffsetDb);
 

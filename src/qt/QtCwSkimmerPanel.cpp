@@ -4,6 +4,7 @@
 #include "QtCwSkimmerPanel.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -238,6 +239,18 @@ QtCwSkimmerPanel::QtCwSkimmerPanel(QWidget* parent) : QWidget(parent) {
           [this](bool on) { emit knownOnlyChanged(on); });
   layout->addWidget(knownOnly_);
 
+  // Decoder: the classic chain, or the DeepCW neural model.
+  auto* decRow = new QHBoxLayout;
+  decRow->setContentsMargins(4, 0, 4, 2);
+  decRow->addWidget(new QLabel("Decoder"));
+  decoder_ = new QComboBox;
+  decoder_->addItems({"Classic", "DeepCW (neural)"});
+  decoder_->setEnabled(false);  // until the model loads (see setDeepCwInfo)
+  connect(decoder_, &QComboBox::currentIndexChanged, this,
+          [this](int i) { emit deepCwChanged(i == 1); });
+  decRow->addWidget(decoder_, 1);
+  layout->addLayout(decRow);
+
   model_ = new QStandardItemModel(0, 4, this);
   model_->setHorizontalHeaderLabels({"Freq", "WPM", "Text", "Call"});
   table_ = new QTableView;
@@ -326,6 +339,22 @@ void QtCwSkimmerPanel::setMinSnr(int db) {
 void QtCwSkimmerPanel::setKnownOnly(bool on) {
   QSignalBlocker block(knownOnly_);
   knownOnly_->setChecked(on);
+}
+
+void QtCwSkimmerPanel::setDeepCw(bool on) {
+  QSignalBlocker block(decoder_);
+  decoder_->setCurrentIndex(on ? 1 : 0);
+}
+
+void QtCwSkimmerPanel::setDeepCwInfo(bool available, const std::string& why) {
+  decoder_->setEnabled(available);
+  decoder_->setToolTip(
+      available ? QStringLiteral(
+                      "Classic decodes instantly; DeepCW copies weaker signals "
+                      "but its text trails the audio by a couple of seconds.")
+                : QStringLiteral("DeepCW is unavailable: ") +
+                      QString::fromStdString(why));
+  if (!available) setDeepCw(false);
 }
 
 void QtCwSkimmerPanel::setCallDbInfo(bool loaded, std::size_t count) {

@@ -32,6 +32,8 @@ sudo apt install build-essential cmake pkg-config \
                  libsqlite3-dev libhamlib-dev libcurl4-openssl-dev \
                  libopus-dev libasound2-dev libpipewire-0.3-dev libdbus-1-dev \
                  libsodium-dev
+# Optional, for the skimmer's DeepCW neural decoder (Ubuntu 25.04+):
+#   sudo apt install libonnxruntime-dev      (-DXLOG_DEEPCW=OFF to skip)
 # tqsl (LoTW upload, runtime only): sudo apt install tqsl
 ```
 
@@ -190,6 +192,20 @@ name derived via `bands::forFrequencyMHz`), dates are `DD Mon YYYY`, and
   (`QtCwSkimmerPanel`, gtkmm `CwSkimmerPanel`) show a scrolling waterfall with
   callsign labels plus a decode table. Cold-start mangles the first character or
   two (the unit length isn't yet known) — inherent to streaming Morse decoders.
+  The text decoder is **switchable at runtime** (panel *Decoder* dropdown,
+  `[skimmer] decoder`, `CwSkimmer::setDecoder`): *classic* (the chain above) or
+  **DeepCW** (`DeepCwDecoder.*`), e04's neural CTC model run through ONNX Runtime
+  — an *optional* build dependency (`XLOG_DEEPCW` / `XLOG_HAVE_DEEPCW`; absent on
+  Ubuntu 24.04, where the selector is greyed out). Only the text source changes:
+  the classic chain keeps running as a shadow (keying history, WPM, carrier
+  presence) and each channel buffers DeepCW's 3-bin features (computed from a
+  200 Hz complex baseband at the carrier) in both modes, so a switch is instant
+  either way. DeepCW runs inline on the skimmer worker about once a second per
+  channel over a sliding ≤12 s window, blends overlapping posteriors (a port of
+  the reference `PosteriorStitcher`), and surfaces only *committed* text, 2–3 s
+  behind the audio. The model (`data/deepcw/`, MIT) ships in `xlog2-data`.
+  **`xlog2-cwdecode`** (`src/tools/CwDecode.cpp`) runs a WAV through the skimmer
+  with either decoder — the regression/A-B harness.
   **Full design reference: `docs/cw-skimmer-decoder.md`** (pipeline, every tuning
   constant, the operator controls, ghost/noise suppression, new-station
   adaptation, and known limitations) — update it when changing the decoder.

@@ -80,6 +80,9 @@ struct Settings {
   int skimmerGate = 0;            // detection gating level, dB (see CwSkimmer)
   int skimmerMinSnr = 0;          // minimum per-channel SNR, dB (see CwSkimmer)
   bool skimmerKnownOnly = false;  // Paranoid: only surface DB-confirmed calls
+  // Text decoder: "classic" (envelope/Viterbi/timing) or "deepcw" (neural; falls
+  // back to classic when ONNX Runtime or the model is unavailable).
+  std::string skimmerDecoder = "classic";
   // Waterfall level compensation for the rig's IF filter: narrowing the filter
   // makes the AGC lift the passband and the percentile floor collapse,
   // brightening the display. Dim it by this many dB per octave the live

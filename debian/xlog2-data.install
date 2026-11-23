@@ -1,2 +1,5 @@
 usr/share/xlog2/coastline.txt
+usr/share/xlog2/deepcw/model_narrow.onnx
+usr/share/xlog2/deepcw/model_narrow.onnx.json
+usr/share/xlog2/deepcw/LICENSE
 usr/lib/udev/rules.d/99-xlog2-paddle.rules

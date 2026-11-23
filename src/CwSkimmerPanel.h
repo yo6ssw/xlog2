@@ -36,6 +36,14 @@ class CwSkimmerPanel : public Gtk::Box {
   // Label the Paranoid check button with the loaded DB size, or disable if
   // none.
   void setCallDbInfo(bool loaded, std::size_t count);
+  // Decoder choice: false = classic, true = DeepCW (neural).
+  void setDeepCw(bool on);
+  // Enable the DeepCW choice, or grey the selector out with `why` as its
+  // tooltip when the neural decoder can't be used.
+  void setDeepCwInfo(bool available, const std::string& why);
+  sigc::signal<void(bool)>& signalDeepCw() {
+    return signalDeepCw_;
+  }  // picked a decoder
   sigc::signal<void(int)>& signalGate() {
     return signalGate_;
   }  // moved the gate
@@ -65,6 +73,8 @@ class CwSkimmerPanel : public Gtk::Box {
   Gtk::Scale* snrScale_ = nullptr;
   Gtk::Label* snrLabel_ = nullptr;
   Gtk::CheckButton* knownOnly_ = nullptr;
+  Gtk::DropDown* decoder_ = nullptr;
+  bool updatingDecoder_ = false;
   bool updatingGate_ = false;  // suppress emission during a programmatic set
   bool updatingSnr_ = false;
   bool updatingKnown_ = false;
@@ -82,6 +92,7 @@ class CwSkimmerPanel : public Gtk::Box {
   sigc::signal<void(int)> signalGate_;
   sigc::signal<void(int)> signalMinSnr_;
   sigc::signal<void(bool)> signalKnownOnly_;
+  sigc::signal<void(bool)> signalDeepCw_;
 
   // Waterfall pixel history (cols_ wide, kHistory tall; RGB24, newest at top).
   static constexpr int kHistory = 400;

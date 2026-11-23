@@ -14,6 +14,7 @@ endif()
 
 option(XLOG_BUILD_GTK "Build the gtkmm backend" ON)
 option(XLOG_BUILD_QT  "Build the Qt Widgets backend" ON)
+option(XLOG_DEEPCW    "Build the DeepCW neural CW decoder (needs ONNX Runtime)" ON)
 
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
@@ -73,6 +74,7 @@ add_library(xlog_core STATIC
     src/core/services/LogbookSync.cpp
     src/core/services/Audio.cpp
     src/core/services/CwSkimmer.cpp
+    src/core/services/DeepCwDecoder.cpp
     src/core/services/RemotePaddleKeyer.cpp
     src/core/services/HidPaddleInput.cpp
 )
@@ -107,6 +109,20 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(xlog_core PRIVATE -Wall -Wextra)
 endif()
 
+# DeepCW (the skimmer's optional neural decoder) runs its model through ONNX
+# Runtime. It is optional: without it the decoder compiles to a stub, the
+# skimmer keeps its classic decoder and the UI greys the choice out. (Ubuntu
+# only packages libonnxruntime-dev from 25.04 on.)
+if(XLOG_DEEPCW)
+    pkg_check_modules(ONNXRUNTIME IMPORTED_TARGET libonnxruntime)
+    if(ONNXRUNTIME_FOUND)
+        target_link_libraries(xlog_core PUBLIC PkgConfig::ONNXRUNTIME)
+        target_compile_definitions(xlog_core PRIVATE XLOG_HAVE_DEEPCW=1)
+    else()
+        message(WARNING "ONNX Runtime not found; building without the DeepCW decoder")
+    endif()
+endif()
+
 # Tell the core where shared data (coastline, etc.) gets installed, so the
 # runtime search honours the actual CMAKE_INSTALL_PREFIX (e.g. /usr vs the
 # default /usr/local) instead of guessing.
@@ -126,6 +142,17 @@ add_executable(xlog2-audioplay src/tools/AudioPlay.cpp)
 target_link_libraries(xlog2-audioplay PRIVATE xlog_core)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(xlog2-audioplay PRIVATE -Wall -Wextra)
+endif()
+
+# ---------------------------------------------------------------------------
+# xlog2-cwdecode: run a WAV file through the CW skimmer and print what it
+# copied — a repeatable harness for comparing/regression-testing the decoders.
+# Developer tool: built, not installed.
+# ---------------------------------------------------------------------------
+add_executable(xlog2-cwdecode src/tools/CwDecode.cpp)
+target_link_libraries(xlog2-cwdecode PRIVATE xlog_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(xlog2-cwdecode PRIVATE -Wall -Wextra)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -170,6 +197,11 @@ endif()
 
 # Shared runtime data (world-map coastline), installed for both frontends.
 install(FILES data/coastline.txt DESTINATION share/xlog2)
+# DeepCW narrow-band model (MIT, e04/deepcw-engine) for the skimmer's neural
+# decoder. Installed regardless of XLOG_DEEPCW: xlog2-data is arch-independent.
+install(FILES data/deepcw/model_narrow.onnx data/deepcw/model_narrow.onnx.json
+              data/deepcw/LICENSE
+        DESTINATION share/xlog2/deepcw)
 
 # udev rule granting the local user access to the USB HID CW paddle (hidraw).
 # Lives under /usr/lib (not the multiarch libdir) per udev convention.

@@ -15,6 +15,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "DeepCwDecoder.h"
+
 namespace {
 
 using CallSet = std::unordered_set<std::string>;
@@ -367,17 +369,35 @@ struct Channel {
   bool shown = false;      // has onChannel been emitted for this id?
   bool dirty = false;      // text/wpm/call changed
   bool callKnown = false;  // ch.call is confirmed in the master-callsign DB
+
+  // DeepCW (the alternative, neural decoder). The classic chain above keeps
+  // running whichever decoder is selected — it still provides the keying
+  // history, speed and activity the rest of the skimmer relies on — and the
+  // lane keeps buffering this carrier's features, so either decoder can take
+  // over instantly. Only the *selected* decoder's text is shown and used for
+  // the callsign.
+  std::unique_ptr<deepcw::Lane> nn;  // null if DeepCW can't run at this rate
+  bool nnActive = false;             // DeepCW is the selected decoder
+  std::string nnText, nnConf;        // committed text + per-char confidence
+  int nnRich = 0;       // committed characters other than E/T
+  int nnIdleHops = 0;   // frames since DeepCW last committed a character
 };
 
-void appendChar(Channel& ch, char c, bool confident, const CallSet* db) {
-  ch.text.push_back(c);
-  ch.conf.push_back(confident ? '1' : '0');  // kept aligned 1:1 with ch.text
-  if (ch.text.size() > 100) {  // keep only the last 100 decoded chars in the UI
-    ch.text.erase(0, ch.text.size() - 100);
-    ch.conf.erase(0, ch.conf.size() - 100);
+// Append a decoded character to the classic (nn=false) or DeepCW (nn=true)
+// text. Only the selected decoder's text names the station.
+void appendChar(Channel& ch, char c, bool confident, const CallSet* db,
+                bool nn = false) {
+  std::string& text = nn ? ch.nnText : ch.text;
+  std::string& conf = nn ? ch.nnConf : ch.conf;
+  text.push_back(c);
+  conf.push_back(confident ? '1' : '0');  // kept aligned 1:1 with the text
+  if (text.size() > 100) {  // keep only the last 100 decoded chars in the UI
+    text.erase(0, text.size() - 100);
+    conf.erase(0, conf.size() - 100);
   }
+  if (nn != ch.nnActive) return;
   bool known = false;
-  if (std::string call = callsignIn(ch.text, ch.conf, db, known);
+  if (std::string call = callsignIn(text, conf, db, known);
       !call.empty()) {
     ch.call = call;
     ch.callKnown = known;
@@ -497,6 +517,13 @@ void CwSkimmer::stop() {
   rate_ = 0;
 }
 
+void CwSkimmer::drain() {
+  std::unique_lock<std::mutex> lk(mu_);
+  idleCv_.wait(lk, [this] {
+    return !running_.load() || (queue_.empty() && !busy_);
+  });
+}
+
 std::size_t CwSkimmer::loadCallsignDb(const std::string& path) {
   std::ifstream in(path);
   if (!in) return 0;
@@ -529,6 +556,18 @@ std::size_t CwSkimmer::loadCallsignDb(const std::string& path) {
     callDb_ = set;
   }
   return set->size();
+}
+
+bool CwSkimmer::loadDeepCwModel(const std::string& path, std::string* why) {
+  auto model = deepcw::Model::load(path, why);
+  std::lock_guard<std::mutex> lk(dbMu_);
+  nnModel_ = model;
+  return model != nullptr;
+}
+
+bool CwSkimmer::deepCwAvailable() const {
+  std::lock_guard<std::mutex> lk(dbMu_);
+  return nnModel_ != nullptr;
 }
 
 bool CwSkimmer::hasCallsignDb() const {
@@ -639,6 +678,13 @@ void CwSkimmer::worker(SkimmerConfig cfg) {
   std::map<int, Channel> channels;  // id (original bin) -> state
   std::map<int, int> cand;  // candidate peak bin -> consecutive-frame count
 
+  // DeepCW needs the working rate to decimate cleanly to its 200 Hz baseband.
+  const bool nnCapable =
+      deepcw::Model::compiledIn() && deepcw::Features::rateSupported(rate);
+  bool nnWasActive = false;
+  std::vector<deepcw::Emitted> nnCommitted;
+  std::string nnPending;  // DeepCW's provisional tail; not surfaced (yet)
+
   // Target waterfall row rate (rows/s); the divisor sets the scroll speed.
   int waterfallDecim = std::max(1, static_cast<int>((rate / hop) / 38.0));
   int sinceEmit = 0;
@@ -648,20 +694,49 @@ void CwSkimmer::worker(SkimmerConfig cfg) {
     std::vector<float> chunk;
     {
       std::unique_lock<std::mutex> lk(mu_);
+      busy_ = false;
+      idleCv_.notify_all();
       cv_.wait(lk, [this] { return !running_.load() || !queue_.empty(); });
       if (!running_.load()) break;
       chunk.swap(queue_);
+      busy_ = true;
     }
     // Grab the current master-callsign set + Paranoid flag once per chunk
     // (cheap shared_ptr copy + atomic read), so a mid-run loadCallsignDb()
     // swap is picked up without locking inside the per-character decode.
     std::shared_ptr<const CallSet> db;
+    std::shared_ptr<const deepcw::Model> nnModel;
     {
       std::lock_guard<std::mutex> lk(dbMu_);
       db = callDb_;
+      nnModel = nnModel_;
     }
     const CallSet* dbp = db ? db.get() : nullptr;
     const bool knownOnly = knownOnly_.load(std::memory_order_relaxed);
+    // The selected decoder, likewise once per chunk. DeepCW is only really in
+    // use if its model is loaded and the rate suits it; otherwise classic.
+    const bool useNn = nnCapable && nnModel &&
+                       decoder_.load(std::memory_order_relaxed) ==
+                           static_cast<int>(SkimmerDecoder::DeepCw);
+    if (useNn != nnWasActive) {
+      // The operator switched decoders: every channel now shows the other
+      // one's text, so re-derive its callsign from that. DeepCW starts from a
+      // clean slate each time it is selected and re-reads its buffered audio.
+      for (auto& [id, ch] : channels) {
+        ch.nnActive = useNn;
+        ch.nnText.clear();
+        ch.nnConf.clear();
+        ch.nnRich = 0;
+        ch.nnIdleHops = 0;
+        if (ch.nn) ch.nn->reset();
+        bool known = false;
+        ch.call = useNn ? std::string()
+                        : callsignIn(ch.text, ch.conf, dbp, known);
+        ch.callKnown = known;
+        ch.dirty = true;
+      }
+      nnWasActive = useNn;
+    }
     if (decim == 1) {
       buf.insert(buf.end(), chunk.begin(), chunk.end());
     } else {
@@ -750,6 +825,20 @@ void CwSkimmer::worker(SkimmerConfig cfg) {
             const double omega = -2.0 * M_PI * (k * binHz) / rate;
             ch.rotRe = std::cos(omega);  // LO at the carrier frequency
             ch.rotIm = std::sin(omega);
+            ch.nnActive = useNn;
+            if (nnCapable) {
+              // DeepCW's bins are 12.5 Hz wide, about one FFT bin here, so
+              // centre its receiver on the interpolated peak (parabolic fit of
+              // the log magnitudes) rather than the bin centre.
+              const double la = std::log(mag[k - 1] + 1e-9),
+                           lb = std::log(mag[k] + 1e-9),
+                           lc = std::log(mag[k + 1] + 1e-9);
+              const double den = la - 2.0 * lb + lc;
+              const double off =
+                  den < -1e-9 ? std::clamp(0.5 * (la - lc) / den, -0.5, 0.5)
+                              : 0.0;
+              ch.nn = std::make_unique<deepcw::Lane>(rate, (k + off) * binHz, k);
+            }
             channels.emplace(k, std::move(ch));
           } else {
             nextCand[k] = age;  // keep accumulating
@@ -843,6 +932,28 @@ void CwSkimmer::worker(SkimmerConfig cfg) {
         const double chSnr =
             10.0 * std::log10((ch.peakPow + 1e-12) / (ch.snrFloor + 1e-12));
         if (chSnr < minSnr) pOn = 0.0;
+        // DeepCW: buffer this hop's features always; when it is the selected
+        // decoder, run the model about once a second (staggered per channel)
+        // and take whatever text it has committed. The min-SNR gate applies
+        // here too: a channel below it is not decoded by either decoder.
+        ++ch.nnIdleHops;
+        if (ch.nn) {
+          ch.nn->push(&buf[pos], hop);
+          if (useNn && chSnr >= minSnr && ch.nn->due()) {
+            nnCommitted.clear();
+            if (ch.nn->tick(nnModel, nnCommitted, nnPending)) {
+              for (const deepcw::Emitted& e : nnCommitted) {
+                appendChar(ch, e.c, e.confident, dbp, /*nn=*/true);
+                if (e.c == ' ') continue;
+                ch.nnIdleHops = 0;
+                // Same evidence rule as the classic path: a lone E or T is
+                // what noise produces, anything else is real CW.
+                if (e.c != 'E' && e.c != 'T') ++ch.nnRich;
+              }
+              if (!nnCommitted.empty()) ch.dirty = true;
+            }
+          }
+        }
         const double eOn = std::log(std::max(1e-4, pOn));
         const double eOff = std::log(std::max(1e-4, 1.0 - pOn));
 
@@ -914,9 +1025,10 @@ void CwSkimmer::worker(SkimmerConfig cfg) {
         // Drop on long silence; under Paranoid (known-only), also drop a
         // shown channel that has gone quiet (~new-station gap) without ever
         // confirming a callsign — so the list stays calls-in-DB only.
-        if (ch.idleHops > removeAfterHops ||
+        const int idle = useNn ? ch.nnIdleHops : ch.idleHops;
+        if (idle > removeAfterHops ||
             (knownOnly && ch.shown && !ch.callKnown &&
-             ch.idleHops > newStationHops)) {
+             idle > newStationHops)) {
           if (ch.shown) postRemoved(it->first);
           it = channels.erase(it);
           continue;
@@ -927,12 +1039,17 @@ void CwSkimmer::worker(SkimmerConfig cfg) {
         // min-SNR floor the keying isn't decoded at all (see above), so a
         // weak channel produces no characters and never surfaces here. Under
         // Paranoid, hold a channel back until its callsign is DB-confirmed.
-        const bool eligible = ch.richChars >= 2 && (!knownOnly || ch.callKnown);
+        const int rich = useNn ? ch.nnRich : ch.richChars;
+        const bool eligible = rich >= 2 && (!knownOnly || ch.callKnown);
         if (ch.shown || eligible) {
           if (!ch.shown || ch.dirty) {
             ch.shown = true;
             ch.dirty = false;
-            postChannel(it->first, ch.bin * binHz, ch.wpm, ch.text, ch.call);
+            // Only DeepCW's *committed* text is shown: the panels rebuild a
+            // channel's full transcript assuming the text only ever grows at
+            // the end, which its provisional tail (nnPending) does not honour.
+            postChannel(it->first, ch.bin * binHz, ch.wpm,
+                        useNn ? ch.nnText : ch.text, ch.call);
           }
         }
         ++it;
@@ -971,10 +1088,13 @@ void CwSkimmer::worker(SkimmerConfig cfg) {
               keepA = true;
             else if (B.peakPow > A.peakPow * 1.15)
               keepA = false;
-            else
-              keepA = A.richChars != B.richChars
-                          ? A.richChars > B.richChars
-                          : A.text.size() >= B.text.size();
+            else {
+              const int ra = useNn ? A.nnRich : A.richChars;
+              const int rb = useNn ? B.nnRich : B.richChars;
+              const std::size_t ta = (useNn ? A.nnText : A.text).size();
+              const std::size_t tb = (useNn ? B.nnText : B.text).size();
+              keepA = ra != rb ? ra > rb : ta >= tb;
+            }
             toDrop.push_back(keepA ? b->first : a->first);
           }
         }
@@ -1029,6 +1149,11 @@ void CwSkimmer::worker(SkimmerConfig cfg) {
     }
     if (pos > 0) buf.erase(buf.begin(), buf.begin() + pos);
   }
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    busy_ = false;
+  }
+  idleCv_.notify_all();
 }
 
 void CwSkimmer::postWaterfall(std::vector<float> mags, double minHz,
