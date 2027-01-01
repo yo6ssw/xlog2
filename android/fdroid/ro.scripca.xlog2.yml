@@ -40,9 +40,9 @@ Binaries: https://github.com/yo6ssw/xlog2/releases/download/v%v/xlog2-android-%v
 AllowedAPKSigningKeys: 295dcb7ce93977048c86fa8b38c300a5a4e0d474bd933fb363bfdcbb5be929ce
 
 Builds:
-  - versionName: 0.7.0
-    versionCode: 70000
-    commit: 1dc68d4577e65095d005cc233d38188b6fc3a1ea
+  - versionName: 0.7.1
+    versionCode: 70100
+    commit: 4e69caa59a9502b57d5bcd37525d0bb4ab23a1e8
     subdir: android/app
     submodules: true          # multimaster mesh library lives in third_party/
     ndk: r26d                 # == 26.3.11579264, the ndkVersion in build.gradle.kts
@@ -73,5 +73,5 @@ Builds:
 # commit hash; autoupdate-generated entries reference the tag.
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 0.7.0
-CurrentVersionCode: 70000
+CurrentVersion: 0.7.1
+CurrentVersionCode: 70100
