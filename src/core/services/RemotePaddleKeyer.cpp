@@ -15,6 +15,7 @@
 #include <pipewire/version.h>  // PW_CHECK_VERSION
 #include <spa/param/audio/format-utils.h>
 
+#include "PipeWireLib.h"
 #include "Rtkit.h"
 #endif
 
@@ -113,6 +114,7 @@ int connectUdp(const std::string& host, int port, std::string& err) {
 // without destabilizing the graph.
 #ifndef __ANDROID__
 struct PwSidetone {
+  const pwlib::Api* pw = nullptr;  // runtime-loaded libpipewire
   static constexpr unsigned kRate = 48000;
 
   pw_thread_loop* loop = nullptr;
@@ -135,12 +137,12 @@ struct PwSidetone {
 
 void PwSidetone::onProcess(void* data) {
   auto* st = static_cast<PwSidetone*>(data);
-  pw_buffer* pb = pw_stream_dequeue_buffer(st->stream);
+  pw_buffer* pb = st->pw->stream_dequeue_buffer(st->stream);
   if (pb == nullptr) return;
   spa_buffer* buf = pb->buffer;
   auto* dst = static_cast<std::int16_t*>(buf->datas[0].data);
   if (dst == nullptr) {
-    pw_stream_queue_buffer(st->stream, pb);
+    st->pw->stream_queue_buffer(st->stream, pb);
     return;
   }
   const std::uint32_t stride = sizeof(std::int16_t);  // mono
@@ -169,14 +171,14 @@ void PwSidetone::onProcess(void* data) {
   buf->datas[0].chunk->offset = 0;
   buf->datas[0].chunk->stride = static_cast<std::int32_t>(stride);
   buf->datas[0].chunk->size = n * stride;
-  pw_stream_queue_buffer(st->stream, pb);
+  st->pw->stream_queue_buffer(st->stream, pb);
 }
 
 bool PwSidetone::init(int toneHz, int levelPct, int latencyFrames,
                       const std::string& target, std::atomic<bool>* tone,
                       std::string& err) {
-  static std::once_flag pwInitOnce;
-  std::call_once(pwInitOnce, [] { pw_init(nullptr, nullptr); });
+  pw = pwlib::load(&err);
+  if (pw == nullptr) return false;
 
   toneOn = tone;
   phase = 0.0;
@@ -195,7 +197,7 @@ bool PwSidetone::init(int toneHz, int levelPct, int latencyFrames,
     return e;
   }();
 
-  loop = pw_thread_loop_new("xlog2-sidetone", nullptr);
+  loop = pw->thread_loop_new("xlog2-sidetone", nullptr);
   if (loop == nullptr) {
     err = "pw_thread_loop_new failed";
     return false;
@@ -206,19 +208,19 @@ bool PwSidetone::init(int toneHz, int levelPct, int latencyFrames,
   if (latencyFrames < 16) latencyFrames = 16;
   const std::string latency =
       std::to_string(latencyFrames) + "/" + std::to_string(kRate);
-  pw_properties* props = pw_properties_new(
+  pw_properties* props = pw->properties_new(
       PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback",
       PW_KEY_MEDIA_ROLE, "Production", PW_KEY_APP_NAME, "xlog2",
       PW_KEY_NODE_NAME, "xlog2-sidetone", PW_KEY_NODE_DESCRIPTION,
       "xlog2 CW sidetone", PW_KEY_NODE_LATENCY, latency.c_str(), nullptr);
   if (!target.empty() && target != "default")
-    pw_properties_set(props, PW_KEY_TARGET_OBJECT, target.c_str());
+    pw->properties_set(props, PW_KEY_TARGET_OBJECT, target.c_str());
 
-  stream = pw_stream_new_simple(pw_thread_loop_get_loop(loop), "xlog2-sidetone",
+  stream = pw->stream_new_simple(pw->thread_loop_get_loop(loop), "xlog2-sidetone",
                                 props, &streamEvents, this);
   if (stream == nullptr) {
     err = "pw_stream_new_simple failed";
-    pw_thread_loop_destroy(loop);
+    pw->thread_loop_destroy(loop);
     loop = nullptr;
     return false;
   }
@@ -236,13 +238,13 @@ bool PwSidetone::init(int toneHz, int levelPct, int latencyFrames,
   const auto flags = static_cast<pw_stream_flags>(PW_STREAM_FLAG_AUTOCONNECT |
                                                   PW_STREAM_FLAG_MAP_BUFFERS |
                                                   PW_STREAM_FLAG_RT_PROCESS);
-  if (pw_stream_connect(stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, flags, params,
+  if (pw->stream_connect(stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, flags, params,
                         1) < 0) {
     err = "pw_stream_connect failed";
     shutdown();
     return false;
   }
-  if (pw_thread_loop_start(loop) < 0) {
+  if (pw->thread_loop_start(loop) < 0) {
     err = "pw_thread_loop_start failed";
     shutdown();
     return false;
@@ -251,13 +253,13 @@ bool PwSidetone::init(int toneHz, int levelPct, int latencyFrames,
 }
 
 void PwSidetone::shutdown() {
-  if (loop != nullptr) pw_thread_loop_stop(loop);
+  if (loop != nullptr) pw->thread_loop_stop(loop);
   if (stream != nullptr) {
-    pw_stream_destroy(stream);
+    pw->stream_destroy(stream);
     stream = nullptr;
   }
   if (loop != nullptr) {
-    pw_thread_loop_destroy(loop);
+    pw->thread_loop_destroy(loop);
     loop = nullptr;
   }
 }

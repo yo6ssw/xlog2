@@ -3,6 +3,8 @@
 
 #include "Audio.h"
 
+#include "PipeWireLib.h"
+
 #include <netdb.h>
 #include <opus/opus.h>
 #include <pipewire/pipewire.h>
@@ -87,6 +89,7 @@ int connectUdp(const std::string& host, int port, std::string& err) {
 // producer from the (steady, device-clock-paced) consumer; the worker steers
 // its fill for drift.
 struct PwBackend {
+  const pwlib::Api* pw = nullptr;  // runtime-loaded libpipewire
   pw_thread_loop* loop = nullptr;
   pw_stream* stream = nullptr;
   int channels = 1;
@@ -140,12 +143,12 @@ struct PwBackend {
 
 void PwBackend::onProcess(void* data) {
   auto* be = static_cast<PwBackend*>(data);
-  pw_buffer* pb = pw_stream_dequeue_buffer(be->stream);
+  pw_buffer* pb = be->pw->stream_dequeue_buffer(be->stream);
   if (pb == nullptr) return;
   spa_buffer* buf = pb->buffer;
   auto* dst = static_cast<std::int16_t*>(buf->datas[0].data);
   if (dst == nullptr) {
-    pw_stream_queue_buffer(be->stream, pb);
+    be->pw->stream_queue_buffer(be->stream, pb);
     return;
   }
   const std::uint32_t stride =
@@ -169,7 +172,7 @@ void PwBackend::onProcess(void* data) {
   buf->datas[0].chunk->offset = 0;
   buf->datas[0].chunk->stride = static_cast<std::int32_t>(stride);
   buf->datas[0].chunk->size = reqFrames * stride;
-  pw_stream_queue_buffer(be->stream, pb);
+  be->pw->stream_queue_buffer(be->stream, pb);
 }
 
 void PwBackend::onStateChanged(void* data, enum pw_stream_state /*old*/,
@@ -193,8 +196,8 @@ bool PwBackend::init(int rate, int ch, const std::string& target,
     return e;
   }();
 
-  static std::once_flag pwInitOnce;
-  std::call_once(pwInitOnce, [] { pw_init(nullptr, nullptr); });
+  pw = pwlib::load(&err);
+  if (pw == nullptr) return false;
 
   channels = ch;
   std::uint32_t cap = 1024;
@@ -212,25 +215,25 @@ bool PwBackend::init(int rate, int ch, const std::string& target,
       static_cast<std::size_t>(rate) * kTargetMs / 1000 * ch, 0);
   pushSamples(prime.data(), static_cast<std::uint32_t>(prime.size()));
 
-  loop = pw_thread_loop_new("xlog2-audio", nullptr);
+  loop = pw->thread_loop_new("xlog2-audio", nullptr);
   if (loop == nullptr) {
     err = "pw_thread_loop_new failed";
     return false;
   }
 
-  pw_properties* props = pw_properties_new(
+  pw_properties* props = pw->properties_new(
       PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback",
       PW_KEY_MEDIA_ROLE, "Music",  // monitoring, not comms: avoid ducking
       PW_KEY_APP_NAME, "xlog2", PW_KEY_NODE_NAME, "xlog2-rig-audio",
       PW_KEY_NODE_DESCRIPTION, "xlog2 rig audio", nullptr);
   if (!target.empty() && target != "default")
-    pw_properties_set(props, PW_KEY_TARGET_OBJECT, target.c_str());
+    pw->properties_set(props, PW_KEY_TARGET_OBJECT, target.c_str());
 
-  stream = pw_stream_new_simple(pw_thread_loop_get_loop(loop),
+  stream = pw->stream_new_simple(pw->thread_loop_get_loop(loop),
                                 "xlog2-rig-audio", props, &streamEvents, this);
   if (stream == nullptr) {
     err = "pw_stream_new_simple failed";
-    pw_thread_loop_destroy(loop);
+    pw->thread_loop_destroy(loop);
     loop = nullptr;
     return false;
   }
@@ -253,13 +256,13 @@ bool PwBackend::init(int rate, int ch, const std::string& target,
   const auto flags = static_cast<pw_stream_flags>(PW_STREAM_FLAG_AUTOCONNECT |
                                                   PW_STREAM_FLAG_MAP_BUFFERS |
                                                   PW_STREAM_FLAG_RT_PROCESS);
-  if (pw_stream_connect(stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, flags, params,
+  if (pw->stream_connect(stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, flags, params,
                         1) < 0) {
     err = "pw_stream_connect failed";
     shutdown();
     return false;
   }
-  if (pw_thread_loop_start(loop) < 0) {
+  if (pw->thread_loop_start(loop) < 0) {
     err = "pw_thread_loop_start failed";
     shutdown();
     return false;
@@ -269,13 +272,13 @@ bool PwBackend::init(int rate, int ch, const std::string& target,
 
 void PwBackend::shutdown() {
   if (loop != nullptr)
-    pw_thread_loop_stop(loop);  // quiesce the RT thread before tearing down
+    pw->thread_loop_stop(loop);  // quiesce the RT thread before tearing down
   if (stream != nullptr) {
-    pw_stream_destroy(stream);
+    pw->stream_destroy(stream);
     stream = nullptr;
   }
   if (loop != nullptr) {
-    pw_thread_loop_destroy(loop);
+    pw->thread_loop_destroy(loop);
     loop = nullptr;
   }
 }

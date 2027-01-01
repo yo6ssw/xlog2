@@ -47,9 +47,18 @@ rm -f "$APPDIR/usr/share/applications/xlog2-paddle.desktop"
 rm -f "$APPDIR/usr/share/icons/hicolor/scalable/apps/xlog2-paddle.svg"
 rm -rf "$APPDIR/usr/lib/systemd" "$APPDIR/usr/lib/udev"
 
+# linuxdeploy skips everything on the AppImage excludelist, assuming the host
+# provides it. libusb-1.0 (pulled in by Hamlib) is on it but absent from
+# minimal systems (e.g. the AppImageHub test box), so bundle it explicitly —
+# it's self-contained. (libpipewire is also excluded, and rightly so: xlog2
+# dlopen()s the host's copy at runtime and runs without audio if it's missing.)
+libusb="$(ldd "$APPDIR/usr/bin/xlog2-qt" | awk '/libusb-1\.0\.so/ {print $3; exit}')"
+[ -n "$libusb" ] && [ -f "$libusb" ]
+
 OUTPUT="xlog2-qt-$VER-$ARCH.AppImage" \
     "$LD" --appdir "$APPDIR" \
         -e "$APPDIR/usr/bin/xlog2-qt" \
+        -l "$libusb" \
         -d "$APPDIR/usr/share/applications/xlog2-qt.desktop" \
         -i "$APPDIR/usr/share/icons/hicolor/scalable/apps/xlog2-qt.svg" \
         --plugin qt --output appimage

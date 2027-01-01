@@ -147,8 +147,12 @@ name derived via `bands::forFrequencyMHz`), dates are `DD Mon YYYY`, and
   an **ALSA** playback device — opened lazily on the worker so a missing device
   never blocks. `sampleRate`/`channels` must match the server. It also posts a
   running decoded-frame count (`onStats`) ~once a second, shown as a live
-  indicator in each shell's status bar. (Links `opus` + `asound`; the only audio
-  code in xlog2.) It also exposes an `onPcm` tap (fired on the worker thread for
+  indicator in each shell's status bar. (Links `opus`. PipeWire — used here and
+  by the paddle sidetone — is **not linked**: `PipeWireLib`
+  (`src/core/platform/`) `dlopen()`s the host's `libpipewire-0.3.so.0` on first
+  use, so a host without it still runs, just without audio. This matters for the
+  AppImage, which can't bundle libpipewire. Call PipeWire only through
+  `pwlib::Api`; add any new function to it.) It also exposes an `onPcm` tap (fired on the worker thread for
   every datagram, muted or not) that feeds the CW skimmer — so the skimmer keeps
   copying the band even while the output is muted during transmit.
 - `CwSkimmer` (`src/core/services/CwSkimmer.*`) — a pragmatic **multi-channel CW

@@ -21,7 +21,7 @@ pkg_check_modules(SQLITE REQUIRED IMPORTED_TARGET sqlite3)
 pkg_check_modules(HAMLIB REQUIRED IMPORTED_TARGET hamlib)
 pkg_check_modules(CURL   REQUIRED IMPORTED_TARGET libcurl)
 pkg_check_modules(OPUS   REQUIRED IMPORTED_TARGET opus)   # rig audio stream client (decode)
-pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)  # rig audio playback + sidetone
+pkg_check_modules(PIPEWIRE REQUIRED libpipewire-0.3)  # headers only; dlopen()ed at runtime (rig audio + sidetone)
 pkg_check_modules(DBUS   REQUIRED IMPORTED_TARGET dbus-1) # RealtimeKit RT scheduling for the keyer
 
 # multimaster: LAN gossip mesh (git submodule). Powers the symmetric,
@@ -61,6 +61,7 @@ add_library(xlog_core STATIC
     src/core/presenter/QrzPeer.cpp
     src/core/platform/ProcessRunner.cpp
     src/core/platform/Rtkit.cpp
+    src/core/platform/PipeWireLib.cpp
     src/core/services/Rig.cpp
     src/core/services/Udp.cpp
     src/core/services/Lotw.cpp
@@ -91,9 +92,13 @@ target_link_libraries(xlog_core PUBLIC
     PkgConfig::HAMLIB
     PkgConfig::CURL
     PkgConfig::OPUS
-    PkgConfig::PIPEWIRE
     PkgConfig::DBUS
-    Threads::Threads)
+    Threads::Threads
+    ${CMAKE_DL_LIBS})
+# PipeWire is dlopen()ed at runtime (see src/core/platform/PipeWireLib.h) so
+# the app still starts on a host without it — only its headers are used here.
+target_include_directories(xlog_core PRIVATE ${PIPEWIRE_INCLUDE_DIRS})
+target_compile_options(xlog_core PRIVATE ${PIPEWIRE_CFLAGS_OTHER})
 # mesh transport used only inside LogbookSync.cpp (private); a static lib still
 # propagates this to the linked frontends.
 target_link_libraries(xlog_core PRIVATE multimaster::multimaster)
