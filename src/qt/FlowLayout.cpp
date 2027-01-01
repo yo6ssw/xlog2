@@ -43,7 +43,24 @@ void FlowLayout::setGeometry(const QRect& rect) {
   doLayout(rect, false);
 }
 
-QSize FlowLayout::sizeHint() const { return minimumSize(); }
+// The preferred size is everything laid out on a single row. It must not be
+// minimumSize() (one item wide): Qt derives a height-for-width widget's
+// preferred height as heightForWidth(sizeHint().width()), so a one-item-wide
+// hint means "every item on its own row" — and with a Minimum vertical policy
+// that tall stack became a hard minimum height, making the main window taller
+// than the screen (which GNOME/mutter then refuses to maximize).
+QSize FlowLayout::sizeHint() const {
+  int w = 0;
+  int h = 0;
+  for (const QLayoutItem* item : items_) {
+    const QSize hint = item->sizeHint();
+    if (w > 0) w += horizontalSpacing();
+    w += hint.width();
+    h = qMax(h, hint.height());
+  }
+  const QMargins m = contentsMargins();
+  return QSize(w, h) + QSize(m.left() + m.right(), m.top() + m.bottom());
+}
 
 QSize FlowLayout::minimumSize() const {
   QSize size;
