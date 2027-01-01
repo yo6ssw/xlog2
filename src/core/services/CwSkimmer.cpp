@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cctype>
 #include <cmath>
 #include <fstream>
@@ -55,11 +56,6 @@ void fft(std::vector<float>& re, std::vector<float>& im) {
       }
     }
   }
-}
-
-int popcount128(unsigned __int128 v) {
-  return __builtin_popcountll(static_cast<unsigned long long>(v)) +
-         __builtin_popcountll(static_cast<unsigned long long>(v >> 64));
 }
 
 std::size_t nextPow2(double v) {
@@ -315,8 +311,8 @@ struct Channel {
   bool curState = false;  // last finalised key state (down=true)
   int runHops = 0;        // finalised frames in the current state
   bool started = false;   // a finalised run is in progress
-  unsigned __int128 keyHist =
-      0;  // last 128 finalised key states (1 bit/frame);
+  std::bitset<128>
+      keyHist;  // last 128 finalised key states (1 bit/frame);
           // compared across channels to spot a ghost
           // (an image / intermod / codec artifact keys
           // in lockstep with its parent at another pitch)
@@ -911,8 +907,8 @@ void CwSkimmer::worker(SkimmerConfig cfg) {
             ++ch.idleHops;
           else
             ch.idleHops = 0;
-          ch.keyHist =
-              (ch.keyHist << 1) | static_cast<unsigned __int128>(st ? 1 : 0);
+          ch.keyHist <<= 1;
+          ch.keyHist[0] = st;
         }
 
         // Drop on long silence; under Paranoid (known-only), also drop a
@@ -958,8 +954,8 @@ void CwSkimmer::worker(SkimmerConfig cfg) {
           bool dup = std::abs(A.bin - B.bin) < minSepBins ||
                      (!A.call.empty() && A.call == B.call);
           if (!dup) {
-            const int inter = popcount128(A.keyHist & B.keyHist);
-            const int uni = popcount128(A.keyHist | B.keyHist);
+            const int inter = static_cast<int>((A.keyHist & B.keyHist).count());
+            const int uni = static_cast<int>((A.keyHist | B.keyHist).count());
             // Enough shared keying activity, and they're on together for
             // most of it — same Morse, so one is a ghost of the other.
             // Independent signals overlap ~25% (different timing) even
