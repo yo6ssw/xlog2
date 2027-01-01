@@ -61,6 +61,20 @@ OUTPUT="xlog2-qt-$VER-$ARCH.AppImage" \
         -l "$libusb" \
         -d "$APPDIR/usr/share/applications/xlog2-qt.desktop" \
         -i "$APPDIR/usr/share/icons/hicolor/scalable/apps/xlog2-qt.svg" \
-        --plugin qt --output appimage
+        -i packaging/xlog2-qt.png \
+        --plugin qt
+# The AppImage spec (and the AppImageHub catalog test) wants a PNG .DirIcon at
+# the top of the AppDir; an SVG does not count. Point it at the PNG deployed
+# above (a 256px render of xlog2-qt.svg; re-render it if the SVG changes)
+# before packing, and fail the build if it is not a real file.
+png="usr/share/icons/hicolor/256x256/apps/xlog2-qt.png"
+[ -f "$APPDIR/$png" ]
+rm -f "$APPDIR/.DirIcon" "$APPDIR/xlog2-qt.png"
+ln -s "$png" "$APPDIR/xlog2-qt.png"
+ln -s xlog2-qt.png "$APPDIR/.DirIcon"
+
+OUTPUT="xlog2-qt-$VER-$ARCH.AppImage" \
+    "$LD" --appdir "$APPDIR" --output appimage
+[ -f "$APPDIR/.DirIcon" ]
 
 ls -lh xlog2-qt-*.AppImage
