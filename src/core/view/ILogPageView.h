@@ -9,6 +9,7 @@
 
 #include "FormData.h"
 #include "Qso.h"
+#include "WorkedBefore.h"
 
 // What LogPagePresenter needs from a logbook tab's view. A backend implements
 // this with its own widgets (gtkmm Gtk::ColumnView + entries, or Qt
@@ -36,6 +37,15 @@ class ILogPageView {
   // --- indicators / button state ---
   virtual void setDupeWarning(const std::string& msg, bool highlight) = 0;
   virtual void setDxccText(const std::string&) = 0;
+  // Previous QSOs with the station in the call field, as styled parts (empty
+  // = nothing to show). Optional: a view without the strip ignores it.
+  virtual void setWorkedBefore(const WorkedBefore&) {}
+
+  // --- log search (optional) ---
+  // The active search query ("" = none), and a way to set or clear it without
+  // taking the keyboard focus — used to show one station's history in the log.
+  virtual std::string searchQuery() const { return {}; }
+  virtual void setSearchQuery(const std::string&) {}
   // editing == a stored row is loaded: "Update QSO" label + Delete enabled.
   virtual void setEditing(bool editing) = 0;
   virtual void setCwButtons(const std::array<std::string, 9>& messages) = 0;

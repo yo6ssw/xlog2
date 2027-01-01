@@ -14,6 +14,7 @@ Glib::RefPtr<XlogApplication> XlogApplication::create() {
 
 void XlogApplication::on_activate() {
   set_accels_for_action("win.find", {"<Control>f"});
+  set_accels_for_action("win.station-history", {"F12"});
 
   auto* window = new MainWindow();
   add_window(*window);

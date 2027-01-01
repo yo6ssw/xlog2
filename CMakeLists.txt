@@ -51,6 +51,7 @@ add_library(xlog_core STATIC
     src/core/logic/CwExpander.cpp
     src/core/logic/Statistics.cpp
     src/core/logic/DupeMessage.cpp
+    src/core/logic/WorkedBefore.cpp
     src/core/logic/QsoMapper.cpp
     src/core/logic/Geo.cpp
     src/core/logic/Uuid.cpp

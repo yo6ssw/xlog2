@@ -77,6 +77,9 @@ class QtLogPage : public QWidget, public ILogPageView {
   void clearSelection() override;
   void setDupeWarning(const std::string& msg, bool highlight) override;
   void setDxccText(const std::string&) override;
+  void setWorkedBefore(const WorkedBefore&) override;
+  std::string searchQuery() const override;
+  void setSearchQuery(const std::string&) override;
   void setEditing(bool editing) override;
   void setCwButtons(const std::array<std::string, 9>& messages) override;
   void focusCall() override;
@@ -89,6 +92,11 @@ class QtLogPage : public QWidget, public ILogPageView {
   void sendCw(const QString&);
   void abortCw();
   void locatorChanged(const QString&);  // current locator (for the map panel)
+
+ protected:
+  // Tab in an empty Name/QTH field accepts its greyed suggestion; a click on
+  // the worked-before strip toggles the station history.
+  bool eventFilter(QObject* obj, QEvent* ev) override;
 
  private:
   void buildUi();
@@ -123,6 +131,7 @@ class QtLogPage : public QWidget, public ILogPageView {
   QPushButton* addButton_;
   QPushButton* deleteButton_;
   QLabel* dupeLabel_;
+  QLabel* workedLabel_;  // previous QSOs with the typed station
   QLabel* dxccLabel_;
   std::array<QPushButton*, 9> cwButtons_{};
 

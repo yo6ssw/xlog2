@@ -517,6 +517,50 @@ void LogPage::buildEntryForm() {
   dupeLabel_.add_css_class("dupe-warning");
   outer->append(dupeLabel_);
 
+  // Worked-before strip: previous QSOs with the station being typed. Always
+  // present (one line reserved) so the form doesn't jump as it fills in.
+  workedLabel_.set_xalign(0.0);
+  workedLabel_.set_wrap(true);
+  workedLabel_.set_selectable(false);
+  workedLabel_.set_yalign(0.0);
+  {
+    // Room for the summary plus the recent-QSO lines, whether shown or not.
+    std::string probe = "X";
+    for (int i = 0; i < WorkedBefore::kRecent; ++i) probe += "\nX";
+    int w = 0, h = 0;
+    workedLabel_.create_pango_layout(probe)->get_pixel_size(w, h);
+    workedLabel_.set_size_request(-1, h);
+  }
+  {
+    // A click on the strip toggles the station history (same as F12).
+    auto click = Gtk::GestureClick::create();
+    click->signal_released().connect([this](int, double, double) {
+      if (!workedLabel_.get_text().empty())
+        presenter_.onToggleStationHistory();
+    });
+    workedLabel_.add_controller(click);
+  }
+  outer->append(workedLabel_);
+
+  // Tab in an empty Name/QTH field accepts its greyed suggestion (the value
+  // this station was last logged with), then moves on as usual.
+  for (Gtk::Entry* e : {&name_, &qth_}) {
+    auto keys = Gtk::EventControllerKey::create();
+    keys->set_propagation_phase(Gtk::PropagationPhase::CAPTURE);
+    keys->signal_key_pressed().connect(
+        [e](guint keyval, guint, Gdk::ModifierType state) {
+          const auto mods = state & (Gdk::ModifierType::SHIFT_MASK |
+                                     Gdk::ModifierType::CONTROL_MASK |
+                                     Gdk::ModifierType::ALT_MASK);
+          if (keyval == GDK_KEY_Tab && mods == Gdk::ModifierType{} &&
+              e->get_text().empty() && !e->get_placeholder_text().empty())
+            e->set_text(e->get_placeholder_text());
+          return false;
+        },
+        false);
+    e->add_controller(keys);
+  }
+
   auto* buttons = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL);
   buttons->set_spacing(6);
   buttons->set_halign(Gtk::Align::END);
@@ -641,6 +685,71 @@ void LogPage::setDupeWarning(const std::string& msg, bool highlight) {
 }
 
 void LogPage::setDxccText(const std::string& s) { dxccLabel_.set_text(s); }
+
+void LogPage::setWorkedBefore(const WorkedBefore& wb) {
+  using Kind = WorkedBefore::Kind;
+  Glib::ustring markup;
+  for (const auto& p : wb.parts) {
+    const Glib::ustring text = Glib::Markup::escape_text(p.text);
+    const char* attrs = nullptr;
+    switch (p.kind) {
+      case Kind::Plain: break;
+      case Kind::Slot: attrs = "weight='bold'"; break;
+      case Kind::CurrentSlot:  // already have this band/mode
+        attrs = "weight='bold' foreground='#c64600'";
+        break;
+      case Kind::NewSlot:
+        attrs = "weight='bold' foreground='#26a269'";
+        break;
+      case Kind::Confirmed: attrs = "foreground='#26a269'"; break;
+    }
+    if (attrs)
+      markup += Glib::ustring("<span ") + attrs + ">" + text + "</span>";
+    else
+      markup += text;
+  }
+  for (const auto& line : wb.recent)
+    markup += "\n<span alpha='65%'>" + Glib::Markup::escape_text(line) +
+              "</span>";
+  workedLabel_.set_markup(markup);
+  if (wb.count > 0) {
+    workedLabel_.set_tooltip_text(
+        "Click or press F12 to show only this station's QSOs in the log; "
+        "again to show everything.");
+    workedLabel_.set_cursor("pointer");
+  } else {
+    workedLabel_.set_has_tooltip(false);
+    workedLabel_.set_cursor(Glib::RefPtr<Gdk::Cursor>());
+  }
+  // Greyed suggestions from the last contact; Tab accepts.
+  name_.set_placeholder_text(wb.name);
+  qth_.set_placeholder_text(wb.qth);
+}
+
+std::string LogPage::searchQuery() const {
+  return searchBar_.get_search_mode() ? std::string(searchEntry_.get_text())
+                                      : std::string();
+}
+
+void LogPage::setSearchQuery(const std::string& q) {
+  if (q.empty()) {
+    searchEntry_.set_text("");
+    searchBar_.set_search_mode(false);
+    return;
+  }
+  // Revealing the search bar focuses its entry; the operator is mid-entry in
+  // the form, so hand the focus straight back.
+  Gtk::Widget* prev = nullptr;
+  if (auto* root = get_root()) prev = root->get_focus();
+  searchBar_.set_search_mode(true);
+  searchEntry_.set_text(q);
+  if (prev) {
+    if (auto* entry = dynamic_cast<Gtk::Entry*>(prev))
+      entry->grab_focus_without_selecting();
+    else
+      prev->grab_focus();
+  }
+}
 
 void LogPage::setEditing(bool editing) {
   addButton_.set_label(editing ? "Update QSO" : "Add QSO");

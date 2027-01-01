@@ -384,6 +384,9 @@ void MainWindow::buildActions() {
   add_action("export", sigc::mem_fun(*this, &MainWindow::onExportAdif));
   add_action("stats", sigc::mem_fun(*this, &MainWindow::onStatistics));
   add_action("find", sigc::mem_fun(*this, &MainWindow::onFind));
+  add_action("station-history", [this]() {
+    if (auto* page = currentPage()) page->presenter().onToggleStationHistory();
+  });
   add_action("filldxcc", [this]() {
     if (auto* page = currentPage()) page->backfillDxcc();
   });
@@ -466,6 +469,7 @@ Glib::RefPtr<Gio::Menu> MainWindow::buildMenuModel() {
 
   auto logMenu = Gio::Menu::create();
   logMenu->append("_Find…", "win.find");
+  logMenu->append("Station _history", "win.station-history");
   logMenu->append("Fill _DXCC entities", "win.filldxcc");
   logMenu->append("Fill missing _locators (QRZ)", "win.filllocators");
   logMenu->append("_Statistics…", "win.stats");

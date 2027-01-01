@@ -582,6 +582,10 @@ void QtMainWindow::buildMenus() {
   auto* log = menuBar()->addMenu("&Log");
   auto* find = log->addAction("Find…", this, &QtMainWindow::onFind);
   find->setShortcut(QKeySequence::Find);
+  auto* history = log->addAction("Station history", this, [this] {
+    if (auto* p = currentPage()) p->presenter().onToggleStationHistory();
+  });
+  history->setShortcut(QKeySequence(Qt::Key_F12));
   log->addAction("Fill DXCC entities", this, &QtMainWindow::onFillDxcc);
   log->addAction("Fill missing locators (QRZ)", this,
                  &QtMainWindow::onFillLocators);

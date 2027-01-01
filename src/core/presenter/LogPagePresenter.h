@@ -122,6 +122,10 @@ class LogPagePresenter {
     if (onAbortCw) onAbortCw();
   }
   void beginSearch() { view_.showSearch(); }
+  // Toggle the log list between everything and just the QSOs with the
+  // station in the call field (by base call). Undone by calling it again,
+  // by closing the search, or automatically when the form is cleared/logged.
+  void onToggleStationHistory();
 
  private:
   void emitUpsert(long id);  // fire onLocalUpsert with the stored row
@@ -140,6 +144,7 @@ class LogPagePresenter {
   ILogPageView& view_;
   LogBook logbook_;
   long editingId_ = 0;  // id loaded in the form, 0 = new
+  std::string historyQuery_;  // search we set for the station history, if any
   // DXCC fields the loaded record carried (fallback when no cty.dat match).
   dxccderive::Fields loaded_;
   std::array<std::string, 9> cwMessages_{};

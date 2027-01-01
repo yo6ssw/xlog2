@@ -111,6 +111,9 @@ class LogPage : public Gtk::Box, public ILogPageView {
   void clearSelection() override;
   void setDupeWarning(const std::string& msg, bool highlight) override;
   void setDxccText(const std::string&) override;
+  void setWorkedBefore(const WorkedBefore&) override;
+  std::string searchQuery() const override;
+  void setSearchQuery(const std::string&) override;
   void setEditing(bool editing) override;
   void setCwButtons(const std::array<std::string, 9>& messages) override;
   void focusCall() override;
@@ -170,6 +173,7 @@ class LogPage : public Gtk::Box, public ILogPageView {
   Gtk::CheckButton qslSent_, qslRcvd_;
   Gtk::Button addButton_, deleteButton_, clearButton_;
   Gtk::Label dupeLabel_;
+  Gtk::Label workedLabel_;  // previous QSOs with the typed station
   Gtk::Label dxccLabel_;
 
   std::array<Gtk::Button*, 9> cwButtons_{};

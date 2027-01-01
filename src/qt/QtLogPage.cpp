@@ -9,6 +9,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -186,6 +187,18 @@ void QtLogPage::buildUi() {
   dupeLabel_ = new QLabel;
   dupeLabel_->setStyleSheet("color: #b00;");
   grid->addWidget(dupeLabel_, 7, 0, 1, 6);
+  // Worked-before strip: previous QSOs with the station being typed. Always
+  // present (one line reserved) so the form doesn't jump as it fills in.
+  workedLabel_ = new QLabel;
+  workedLabel_->setTextFormat(Qt::RichText);
+  workedLabel_->setWordWrap(true);
+  workedLabel_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+  workedLabel_->setMinimumHeight(workedLabel_->fontMetrics().lineSpacing() *
+                                 (1 + WorkedBefore::kRecent));
+  workedLabel_->installEventFilter(this);
+  grid->addWidget(workedLabel_, 8, 0, 1, 7);
+  name_->installEventFilter(this);
+  qth_->installEventFilter(this);
 
   addButton_ = new QPushButton("Add QSO");
   deleteButton_ = new QPushButton("Delete");
@@ -196,7 +209,7 @@ void QtLogPage::buildUi() {
   buttons->addWidget(clearButton);
   buttons->addWidget(deleteButton_);
   buttons->addWidget(addButton_);
-  grid->addLayout(buttons, 8, 0, 1, 7);
+  grid->addLayout(buttons, 9, 0, 1, 7);
 
   // Keyer bar.
   auto* keyerBar = new QHBoxLayout;
@@ -217,7 +230,7 @@ void QtLogPage::buildUi() {
           [this]() { presenter_.onAbortCwClicked(); });
   keyerBar->addWidget(stopButton);
   keyerBar->addStretch();
-  grid->addLayout(keyerBar, 9, 0, 1, 7);
+  grid->addLayout(keyerBar, 10, 0, 1, 7);
 
   outer->addWidget(box);
 
@@ -367,6 +380,76 @@ void QtLogPage::setDupeWarning(const std::string& msg, bool highlight) {
 
 void QtLogPage::setDxccText(const std::string& s) {
   dxccLabel_->setText(QString::fromStdString(s));
+}
+
+void QtLogPage::setWorkedBefore(const WorkedBefore& wb) {
+  using Kind = WorkedBefore::Kind;
+  QString html;
+  for (const auto& p : wb.parts) {
+    // Keep runs of spaces (the gaps between slots) from collapsing.
+    QString text = QString::fromStdString(p.text).toHtmlEscaped();
+    text.replace(QStringLiteral("  "), QStringLiteral("&nbsp; "));
+    const char* style = nullptr;
+    switch (p.kind) {
+      case Kind::Plain: break;
+      case Kind::Slot: style = "font-weight:bold;"; break;
+      case Kind::CurrentSlot:  // already have this band/mode
+        style = "font-weight:bold; color:#c64600;";
+        break;
+      case Kind::NewSlot: style = "font-weight:bold; color:#26a269;"; break;
+      case Kind::Confirmed: style = "color:#26a269;"; break;
+    }
+    if (style)
+      html += QStringLiteral("<span style=\"%1\">%2</span>")
+                  .arg(QLatin1String(style), text);
+    else
+      html += text;
+  }
+  for (const auto& line : wb.recent) {
+    QString text = QString::fromStdString(line).toHtmlEscaped();
+    text.replace(QStringLiteral("  "), QStringLiteral("&nbsp; "));
+    html += QStringLiteral("<br><span style=\"color:gray;\">%1</span>").arg(text);
+  }
+  workedLabel_->setText(html);
+  const bool any = wb.count > 0;
+  workedLabel_->setCursor(any ? Qt::PointingHandCursor : Qt::ArrowCursor);
+  workedLabel_->setToolTip(
+      any ? QStringLiteral("Click or press F12 to show only this station's "
+                           "QSOs in the log; again to show everything.")
+          : QString());
+  // Greyed suggestions from the last contact; Tab accepts (see eventFilter).
+  name_->setPlaceholderText(QString::fromStdString(wb.name));
+  qth_->setPlaceholderText(QString::fromStdString(wb.qth));
+}
+
+std::string QtLogPage::searchQuery() const {
+  return search_->isVisible() ? search_->text().toStdString() : std::string();
+}
+
+void QtLogPage::setSearchQuery(const std::string& q) {
+  if (q.empty()) {
+    search_->clear();
+    search_->hide();
+  } else {
+    search_->setText(QString::fromStdString(q));
+    search_->show();  // focus stays where it is
+  }
+}
+
+bool QtLogPage::eventFilter(QObject* obj, QEvent* ev) {
+  if (obj == workedLabel_ && ev->type() == QEvent::MouseButtonRelease &&
+      !workedLabel_->text().isEmpty()) {
+    presenter_.onToggleStationHistory();
+    return true;
+  }
+  if ((obj == name_ || obj == qth_) && ev->type() == QEvent::KeyPress) {
+    auto* ke = static_cast<QKeyEvent*>(ev);
+    auto* edit = static_cast<QLineEdit*>(obj);
+    if (ke->key() == Qt::Key_Tab && ke->modifiers() == Qt::NoModifier &&
+        edit->text().isEmpty() && !edit->placeholderText().isEmpty())
+      edit->setText(edit->placeholderText());  // then Tab moves on as usual
+  }
+  return QWidget::eventFilter(obj, ev);
 }
 
 void QtLogPage::setEditing(bool editing) {

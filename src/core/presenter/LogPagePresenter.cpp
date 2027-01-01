@@ -15,6 +15,7 @@
 #include "QsoMapper.h"
 #include "StrUtil.h"
 #include "TimeUtil.h"
+#include "WorkedBefore.h"
 
 namespace {
 
@@ -68,11 +69,42 @@ void LogPagePresenter::updateIndicators() {
     view_.setDupeWarning(dupe::format(*dup), true);
   else
     view_.setDupeWarning("", false);
+
+  // Worked-before strip: every earlier QSO with this station, any band/mode.
+  WorkedBefore wb = workedbefore::compute(logbook_.qsos(), q.call, q.band,
+                                          q.mode, editingId_);
+  // Name/QTH suggestions are for a new contact, not for rewriting a stored one.
+  if (editingId_ != 0) wb.name.clear(), wb.qth.clear();
+  view_.setWorkedBefore(wb);
+}
+
+void LogPagePresenter::onToggleStationHistory() {
+  const std::string base = workedbefore::baseCall(view_.formData().call);
+  const std::string active = view_.searchQuery();
+  if (!historyQuery_.empty() && active == historyQuery_ &&
+      (base.empty() || base == historyQuery_)) {
+    view_.setSearchQuery("");
+    historyQuery_.clear();
+    status("Showing the whole log.");
+    return;
+  }
+  if (base.size() < 3) {
+    status("Type a callsign to see that station's QSOs.");
+    return;
+  }
+  historyQuery_ = base;
+  view_.setSearchQuery(base);
+  status("Showing QSOs with " + base + " — F12 again to show the whole log.");
 }
 
 // --- form lifecycle ----------------------------------------------------------
 
 void LogPagePresenter::clearForm() {
+  // A station-history view belongs to the contact that was being entered.
+  if (!historyQuery_.empty()) {
+    if (view_.searchQuery() == historyQuery_) view_.setSearchQuery("");
+    historyQuery_.clear();
+  }
   editingId_ = 0;
   loaded_ = {};
   FormData f;
@@ -84,6 +116,7 @@ void LogPagePresenter::clearForm() {
   view_.setEditing(false);
   view_.clearSelection();
   view_.setDupeWarning("", false);
+  view_.setWorkedBefore({});
   view_.setDxccText("");
   view_.focusCall();
 }

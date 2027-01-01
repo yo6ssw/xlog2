@@ -81,6 +81,21 @@ Each frontend provides only thin *views* plus a couple of platform adapters.
   interfaces with Qt Widgets; `QtDispatcher` is the adapter; `QsoTableModel`,
   `QtDxClusterPanel` and `FlowLayout` are Qt-specific helpers.
 
+**Worked-before strip.** Under the entry form, a one-line summary of every
+earlier QSO with the station in the call field (count, last/first date, name,
+band/mode slots with the form's current slot highlighted or flagged "new on…",
+LoTW, portable variants). `workedbefore::compute` (`src/core/logic/WorkedBefore.*`)
+builds it toolkit-free as styled parts; `LogPagePresenter::updateIndicators`
+pushes it through `ILogPageView::setWorkedBefore` (non-pure, so headless/mobile
+views ignore it) and each frontend only maps part kinds to colours. Below the
+summary it lists the last few contacts (`WorkedBefore::recent`, space reserved so
+the form never jumps) and offers the last-logged name/QTH as placeholders in the
+empty Name/QTH fields (Tab accepts). **F12** / Log ▸ Station history / a click
+on the strip (`LogPagePresenter::onToggleStationHistory`) filters the log list
+to that station by reusing the search (`ILogPageView::searchQuery` /
+`setSearchQuery`, which must not steal focus); clearing or logging the form
+restores the full list, but never touches a search the operator typed.
+
 When adding a per-logbook feature, it belongs in `LogPagePresenter`, not the
 views. Shell-level routing belongs in `MainPresenter`. Only widget plumbing
 goes in the frontends.

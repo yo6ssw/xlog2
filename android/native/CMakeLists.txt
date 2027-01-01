@@ -67,6 +67,7 @@ set(XLOG_MOBILE_SRC
     ${CORE}/logic/DxccDeriver.cpp
     ${CORE}/logic/QsoMapper.cpp
     ${CORE}/logic/DupeMessage.cpp
+    ${CORE}/logic/WorkedBefore.cpp
     ${CORE}/logic/CwExpander.cpp
     ${CORE}/logic/Uuid.cpp
     ${CORE}/presenter/LogPagePresenter.cpp
