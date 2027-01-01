@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -189,6 +190,21 @@ fun EntryScreen(nav: NavHostController, vm: LogViewModel) {
                     Field("Power", form.power, Modifier.weight(1f), KeyboardType.Number) {
                         vm.update { q -> q.copy(power = it) }
                     }
+                }
+            }
+
+            SectionCard("When (UTC)") {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Field("Date", form.date, Modifier.weight(1.3f)) {
+                        vm.update { q -> q.copy(date = it) }; vm.onKeyFieldsChanged()
+                    }
+                    Field("Time", form.timeOn, Modifier.weight(1f)) {
+                        vm.update { q -> q.copy(timeOn = it) }
+                    }
+                    FilledTonalButton(onClick = { vm.setNow() }) { Text("NOW") }
                 }
             }
 

@@ -129,6 +129,13 @@ class LogViewModel(app: Application) : AndroidViewModel(app) {
         if (rigHz != null && rigHz > 0) onFreqChanged(formatMhz(rigHz))
     }
 
+    /** Stamp the form's date/time with the current UTC time — for a QSO that
+     *  completes a while after the form was opened, or to re-time an edit. */
+    fun setNow() {
+        _form.value = _form.value.copy(date = utc("yyyy-MM-dd"), timeOn = utc("HH:mm"))
+        onKeyFieldsChanged()
+    }
+
     /** Load a stored QSO into the form for editing. */
     fun startEdit(q: Qso) {
         _editingId.value = q.id
