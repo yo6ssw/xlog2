@@ -16,8 +16,8 @@ android {
         // Versioned in lockstep with the ecosystem release tags (vX.Y.Z) so
         // F-Droid autoupdate (UpdateCheckMode: Tags + AutoUpdateMode: Version v%v)
         // can map a tag to this build. versionCode = major*1000000 + minor*10000 + patch*100.
-        versionCode = 70000
-        versionName = "0.7.0"
+        versionCode = 70100
+        versionName = "0.7.1"
 
         ndk {
             // ABIs we vendor deps for (see android/third_party/build-deps.sh).
