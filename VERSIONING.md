@@ -31,7 +31,14 @@ A release is: bump the version, commit, and tag.
 packaging/release.sh 0.2.0      # bumps CMakeLists + debian/changelog, commits,
                                 # and creates annotated tag v0.2.0
 git push origin master --follow-tags
+gh release create v0.2.0 --verify-tag --notes-from-tag
 ```
+
+`release.sh` also writes the **release log**: one line per commit subject since
+the previous release tag. It goes into the `debian/changelog` entry and the
+annotated tag's message, and `gh release create --notes-from-tag` turns the
+latter into the GitHub release notes (the tag-triggered workflows then attach
+their builds to that release). Keep commit subjects clear — they are the log.
 
 `release.sh` keeps `CMakeLists.txt`, `debian/changelog` **and the Android app
 version** (`android/app/build.gradle.kts`) in sync, GPG-signs the commit and tag,

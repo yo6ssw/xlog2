@@ -10,6 +10,7 @@
 #   packaging/release.sh X.Y.Z
 # then:
 #   git push origin <branch> --follow-tags
+#   gh release create vX.Y.Z --verify-tag --notes-from-tag   # CI attaches the builds
 #   packaging/publish-ppa.sh
 #
 set -euo pipefail
@@ -63,12 +64,22 @@ if [[ -f "$gradle" ]]; then
     echo "Android app: versionName $ver, versionCode $code"
 fi
 
+# Release log: one "- subject" line per commit since the previous release tag
+# (oldest first), skipping the release commits themselves. It becomes the
+# debian/changelog entry and the annotated tag's message, which the GitHub
+# release notes are taken from (see the "then:" steps above).
+prev="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
+notes="$(git log --reverse --no-merges --format='- %s' ${prev:+"$prev"..}HEAD \
+         | grep -v '^- Release [0-9]' || true)"
+[[ -n "$notes" ]] || notes="- Release $ver."
+
 # 2) Prepend a new debian/changelog stanza (native version, no ~series suffix;
 #    publish-ppa.sh adds the per-series suffix at upload time).
 tmp="$(mktemp)"
 {
-    printf 'xlog2 (%s) noble; urgency=medium\n\n  * Release %s.\n\n -- %s <%s>  %s\n\n' \
-        "$ver" "$ver" "$DEBFULLNAME" "$DEBEMAIL" "$(date -R)"
+    printf 'xlog2 (%s) noble; urgency=medium\n\n' "$ver"
+    printf '%s\n' "$notes" | sed 's/^- /  * /'
+    printf '\n -- %s <%s>  %s\n\n' "$DEBFULLNAME" "$DEBEMAIL" "$(date -R)"
     cat debian/changelog
 } > "$tmp"
 mv "$tmp" debian/changelog
@@ -77,8 +88,9 @@ mv "$tmp" debian/changelog
 git add CMakeLists.txt debian/changelog
 [[ -f "$gradle" ]] && git add "$gradle"
 git commit -qS -m "Release $ver"
-git tag -s "$tag" -m "xlog2 $ver"
+git tag -s "$tag" -m "xlog2 $ver" -m "$notes"
 
 echo "Committed and tagged $tag."
 echo "Next: git push origin \"\$(git branch --show-current)\" --follow-tags"
+echo "      gh release create $tag --verify-tag --notes-from-tag"
 echo "      packaging/publish-ppa.sh"
