@@ -1,3 +1,15 @@
+xlog2 (0.7.0) noble; urgency=medium
+
+  * android: point F-Droid recipe at v0.6.11
+  * skimmer: use std::bitset for the keying history so 32-bit (armhf) builds compile
+  * skimmer: add DeepCW as a runtime-switchable neural decoder
+  * skimmer: add an "Update model" button that fetches the latest DeepCW model
+  * log: show previous QSOs with the station being entered
+  * android: add editable date/time with a NOW button to the entry form
+  * packaging: generate the release log from commit subjects
+
+ -- Adrian Scripca <benishor@gmail.com>  Fri, 01 Jan 2027 13:26:21 +0200
+
 xlog2 (0.6.11) noble; urgency=medium
 
   * Release 0.6.11.
