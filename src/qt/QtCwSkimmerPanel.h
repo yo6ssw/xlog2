@@ -15,6 +15,7 @@ class QSlider;
 class QLabel;
 class QCheckBox;
 class QComboBox;
+class QPushButton;
 class QPlainTextEdit;
 class SkimmerWaterfall;  // defined in the .cpp (plain QWidget, no moc needed)
 
@@ -44,14 +45,21 @@ class QtCwSkimmerPanel : public QWidget {
   // Decoder choice: false = classic, true = DeepCW (neural).
   void setDeepCw(bool on);
   // Enable the DeepCW choice, or grey the selector out with `why` as its
-  // tooltip when the neural decoder can't be used.
-  void setDeepCwInfo(bool available, const std::string& why);
+  // tooltip when the neural decoder can't be used. `canFetch` shows the button
+  // beside it that fetches the latest upstream model ("Update model", or
+  // "Download model" when none is installed); false when this build has no
+  // ONNX Runtime, where a model would not help.
+  void setDeepCwInfo(bool available, const std::string& why,
+                     bool canFetch = false);
+  // Show the model fetch as in progress (button disabled and relabelled).
+  void setDeepCwDownloading(bool on);
 
  signals:
   void gateChanged(int db);    // operator moved the detection-gate slider
   void minSnrChanged(int db);  // operator moved the per-channel min-SNR slider
   void knownOnlyChanged(bool on);  // operator toggled the "DB calls only" box
   void deepCwChanged(bool on);     // operator picked a decoder (true = DeepCW)
+  void downloadModelRequested();   // operator asked for the latest DeepCW model
 
  private:
   // Open a popup showing the channel's complete decoded text (more than the
@@ -65,6 +73,8 @@ class QtCwSkimmerPanel : public QWidget {
   QLabel* snrLabel_ = nullptr;
   QCheckBox* knownOnly_ = nullptr;
   QComboBox* decoder_ = nullptr;
+  QPushButton* download_ = nullptr;  // fetch the latest DeepCW model
+  bool deepCwAvailable_ = false;     // picks the button's label
   QTableView* table_ = nullptr;
   QStandardItemModel* model_ = nullptr;
   // id -> the row's first item, so a row can be found (item->row()) and updated

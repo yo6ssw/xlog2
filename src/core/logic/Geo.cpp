@@ -173,7 +173,7 @@ std::vector<std::vector<LatLon>> loadCoastline(const std::string& path) {
   return polylines;
 }
 
-std::string dataFilePath(const std::string& name) {
+std::vector<std::string> dataFilePaths(const std::string& name) {
   const std::string candidates[] = {
       envOr("XDG_DATA_HOME", ".local/share") + "/xlog2/" + name,
 #ifdef XLOG_INSTALL_DATADIR
@@ -185,11 +185,18 @@ std::string dataFilePath(const std::string& name) {
       "/usr/share/xlog2/" + name,
       "data/" + name,
   };
+  std::vector<std::string> found;
   for (const auto& c : candidates) {
     std::ifstream in(c);
-    if (in) return c;
+    if (in && std::find(found.begin(), found.end(), c) == found.end())
+      found.push_back(c);
   }
-  return "";
+  return found;
+}
+
+std::string dataFilePath(const std::string& name) {
+  const auto found = dataFilePaths(name);
+  return found.empty() ? std::string() : found.front();
 }
 
 std::string defaultCoastlinePath() { return dataFilePath("coastline.txt"); }

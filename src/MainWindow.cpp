@@ -13,6 +13,7 @@
 #include <stdexcept>
 
 #include "Adif.h"
+#include "DeepCwDecoder.h"
 #include "Geo.h"
 #include "LogPage.h"
 #include "SettingsDialog.h"
@@ -25,6 +26,7 @@ MainWindow::MainWindow()
       listener_(uiDispatcher_),
       rig_(uiDispatcher_),
       lotw_(uiDispatcher_),
+      deepCwFetcher_(uiDispatcher_),
       qrz_(uiDispatcher_),
       cluster_(uiDispatcher_),
       skimmer_(uiDispatcher_),
@@ -294,14 +296,23 @@ MainWindow::MainWindow()
     cfg().skimmerDecoder = on ? "deepcw" : "classic";
     skimmer_.setDecoder(on ? SkimmerDecoder::DeepCw : SkimmerDecoder::Classic);
   });
-  // DeepCW model for the skimmer's neural decoder (bundled in xlog2-data).
-  // Optional: without it, or without ONNX Runtime, the choice is greyed out.
-  {
-    std::string why;
-    const bool ok = skimmer_.loadDeepCwModel(
-        geo::dataFilePath("deepcw/model_narrow.onnx"), &why);
-    skimmerPanel_.setDeepCwInfo(ok, why);
-  }
+  // DeepCW model for the skimmer's neural decoder (shipped in xlog2-data). The
+  // panel's "Update model" button fetches the latest upstream one into
+  // $XDG_DATA_HOME/xlog2/deepcw, which then takes precedence. Without a model,
+  // or without ONNX Runtime, the decoder choice is greyed out.
+  skimmerPanel_.signalDownloadModel().connect([this]() {
+    if (deepCwFetcher_.start()) skimmerPanel_.setDeepCwDownloading(true);
+  });
+  deepCwFetcher_.onDone = [this](const deepcw::FetchResult& r) {
+    // Reload either way: it also puts the button back.
+    loadDeepCwModel(r.ok ? "" : "download failed (" + r.error + ")");
+    const std::string at =
+        r.commit.empty() ? "" : " (upstream " + r.commit.substr(0, 7) + ")";
+    setStatus(!r.ok ? "DeepCW model: " + r.error
+              : r.updated ? "DeepCW model updated" + at
+                          : "DeepCW model is already the latest" + at);
+  };
+  loadDeepCwModel();
   // Master-callsign list (Super Check Partial), used to validate/correct
   // decoded callsigns. Optional: drop a MASTER.SCP at
   // $XDG_DATA_HOME/xlog2/master.scp.
@@ -1875,4 +1886,17 @@ void MainWindow::updateTitle() {
   }
   set_title(base + " — " + page->title() + "  (" +
             std::to_string(page->qsoCount()) + " QSOs)");
+}
+
+void MainWindow::loadDeepCwModel(const std::string& note) {
+  std::string why;
+  const bool ok = skimmer_.loadDefaultDeepCwModel(&why);
+  // Offer the fetch only where it can help: without ONNX Runtime in this
+  // build a model changes nothing.
+  skimmerPanel_.setDeepCwInfo(ok, note.empty() ? why : note,
+                               deepcw::Model::compiledIn());
+  // A stored "deepcw" only takes effect if the model actually loaded.
+  const bool deep = ok && cfg().skimmerDecoder == "deepcw";
+  skimmerPanel_.setDeepCw(deep);
+  skimmer_.setDecoder(deep ? SkimmerDecoder::DeepCw : SkimmerDecoder::Classic);
 }

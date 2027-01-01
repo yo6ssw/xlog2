@@ -153,6 +153,11 @@ class CwSkimmer {
   // Returns false, with a human-readable reason in *why, if this build has no
   // ONNX Runtime or the model is missing/unsuitable. Thread-safe.
   bool loadDeepCwModel(const std::string& path, std::string* why = nullptr);
+  // Load the model from the standard data locations (geo::dataFilePaths): the
+  // per-user copy fetched by deepcw::ModelFetcher if there is one, else the
+  // shipped one. A copy that fails to load is skipped, so a stale per-user
+  // model never hides a usable shipped one.
+  bool loadDefaultDeepCwModel(std::string* why = nullptr);
   bool deepCwAvailable() const;
 
   // Feed decoded PCM (int16, interleaved). Called from the audio worker thread;

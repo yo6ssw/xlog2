@@ -56,7 +56,8 @@ you can switch between them freely.
   `$XDG_DATA_HOME/xlog2/master.scp`), with a "calls in database only" mode. A
   *Decoder* selector switches live between the built-in classic decoder and the
   [DeepCW](https://github.com/e04/deepcw-engine) neural model, which copies
-  weaker signals (needs a build with ONNX Runtime). See
+  weaker signals (needs a build with ONNX Runtime; the model is included, and
+  *Update model* fetches the latest one from upstream). See
   [docs/cw-skimmer-decoder.md](docs/cw-skimmer-decoder.md) for how it works.
 - **LoTW** — *Upload* signs/submits new QSOs via ARRL's `tqsl`; *Download
   confirmations* fetches confirmed QSOs and marks matches (call+band+mode+date).

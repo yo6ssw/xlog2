@@ -57,6 +57,8 @@ std::vector<std::vector<LatLon>> loadCoastline(const std::string& path);
 // $XDG_DATA_HOME/xlog2, the install prefix's share/xlog2, /usr/local/share/xlog2,
 // /usr/share/xlog2, ./data. Returns "" if none is present.
 std::string dataFilePath(const std::string& name);
+// Every existing copy, in that order of precedence (per-user first).
+std::vector<std::string> dataFilePaths(const std::string& name);
 
 // First existing coastline path among the standard locations ($XDG_DATA_HOME,
 // /usr/share/xlog2, ./data), or "" if none is present.

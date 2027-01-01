@@ -9,6 +9,11 @@
 //
 //   xlog2-cwdecode [--decoder classic|deepcw] [--model model_narrow.onnx]
 //                  [--scp master.scp] [--gate dB] [--min-snr dB] file.wav
+//   xlog2-cwdecode --fetch-model
+//
+// --fetch-model fetches the latest upstream DeepCW model into
+// $XDG_DATA_HOME/xlog2/deepcw, where this tool and the GUIs prefer it to the
+// shipped one — the same thing the skimmer panel's "Update model" button does.
 //
 // The WAV must be 16-bit PCM (mono or stereo) at a rate the skimmer accepts
 // (8000 Hz, or a multiple of 12000 Hz), e.g.
@@ -27,7 +32,7 @@
 #include <vector>
 
 #include "CwSkimmer.h"
-#include "Geo.h"
+#include "DeepCwModelFetcher.h"
 #include "IUiDispatcher.h"
 
 namespace {
@@ -100,7 +105,8 @@ struct Row {
 int usage() {
   std::cerr << "usage: xlog2-cwdecode [--decoder classic|deepcw] "
                "[--model FILE.onnx] [--scp FILE] [--gate dB] [--min-snr dB] "
-               "file.wav\n";
+               "file.wav\n"
+               "       xlog2-cwdecode --fetch-model\n";
   return 2;
 }
 
@@ -121,6 +127,21 @@ int main(int argc, char** argv) {
       else if (a == "--scp") scp = v;
       else if (a == "--gate") gate = static_cast<float>(std::atof(v));
       else minSnr = static_cast<float>(std::atof(v));
+    } else if (a == "--fetch-model") {
+      const std::string dir = deepcw::userModelDir();
+      const deepcw::FetchResult r = deepcw::fetchLatestModel(dir);
+      if (!r.ok) {
+        std::cerr << "xlog2-cwdecode: " << r.error << "\n";
+        return 1;
+      }
+      const std::string at =
+          r.commit.empty() ? "" : " (upstream " + r.commit.substr(0, 7) + ")";
+      if (r.updated)
+        std::cout << "DeepCW model updated" << at << ", installed in " << dir
+                  << "\n";
+      else
+        std::cout << "DeepCW model is already the latest" << at << "\n";
+      return 0;
     } else if (!a.empty() && a[0] == '-') {
       return usage();
     } else {
@@ -164,9 +185,9 @@ int main(int argc, char** argv) {
   skimmer.setGate(gate);
   skimmer.setMinSnr(minSnr);
   if (decoder == "deepcw") {
-    if (model.empty()) model = geo::dataFilePath("deepcw/model_narrow.onnx");
     std::string why;
-    if (!skimmer.loadDeepCwModel(model, &why)) {
+    if (!(model.empty() ? skimmer.loadDefaultDeepCwModel(&why)
+                        : skimmer.loadDeepCwModel(model, &why))) {
       std::cerr << "xlog2-cwdecode: DeepCW unavailable: " << why << "\n";
       return 1;
     }

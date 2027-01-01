@@ -75,6 +75,7 @@ add_library(xlog_core STATIC
     src/core/services/Audio.cpp
     src/core/services/CwSkimmer.cpp
     src/core/services/DeepCwDecoder.cpp
+    src/core/services/DeepCwModelFetcher.cpp
     src/core/services/RemotePaddleKeyer.cpp
     src/core/services/HidPaddleInput.cpp
 )
@@ -199,6 +200,8 @@ endif()
 install(FILES data/coastline.txt DESTINATION share/xlog2)
 # DeepCW narrow-band model (MIT, e04/deepcw-engine) for the skimmer's neural
 # decoder. Installed regardless of XLOG_DEEPCW: xlog2-data is arch-independent.
+# (The skimmer panel's "Update model" button can fetch a newer upstream one into
+# $XDG_DATA_HOME/xlog2/deepcw, which takes precedence — see DeepCwModelFetcher.)
 install(FILES data/deepcw/model_narrow.onnx data/deepcw/model_narrow.onnx.json
               data/deepcw/LICENSE
         DESTINATION share/xlog2/deepcw)

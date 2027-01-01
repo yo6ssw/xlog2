@@ -3,6 +3,8 @@
 
 #include "CwSkimmer.h"
 
+#include "Geo.h"
+
 #include <algorithm>
 #include <array>
 #include <bitset>
@@ -563,6 +565,19 @@ bool CwSkimmer::loadDeepCwModel(const std::string& path, std::string* why) {
   std::lock_guard<std::mutex> lk(dbMu_);
   nnModel_ = model;
   return model != nullptr;
+}
+
+bool CwSkimmer::loadDefaultDeepCwModel(std::string* why) {
+  const auto paths = geo::dataFilePaths("deepcw/model_narrow.onnx");
+  if (paths.empty()) return loadDeepCwModel("", why);  // "model file not found"
+  std::string first;
+  for (const auto& p : paths) {
+    std::string w;
+    if (loadDeepCwModel(p, &w)) return true;
+    if (first.empty()) first = w;
+  }
+  if (why) *why = first;
+  return false;
 }
 
 bool CwSkimmer::deepCwAvailable() const {

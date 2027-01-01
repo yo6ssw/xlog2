@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStandardItemModel>
@@ -249,6 +250,12 @@ QtCwSkimmerPanel::QtCwSkimmerPanel(QWidget* parent) : QWidget(parent) {
   connect(decoder_, &QComboBox::currentIndexChanged, this,
           [this](int i) { emit deepCwChanged(i == 1); });
   decRow->addWidget(decoder_, 1);
+  // Shown when this build can run a model (see setDeepCwInfo).
+  download_ = new QPushButton("Update model");
+  download_->setVisible(false);
+  connect(download_, &QPushButton::clicked, this,
+          [this] { emit downloadModelRequested(); });
+  decRow->addWidget(download_);
   layout->addLayout(decRow);
 
   model_ = new QStandardItemModel(0, 4, this);
@@ -346,7 +353,9 @@ void QtCwSkimmerPanel::setDeepCw(bool on) {
   decoder_->setCurrentIndex(on ? 1 : 0);
 }
 
-void QtCwSkimmerPanel::setDeepCwInfo(bool available, const std::string& why) {
+void QtCwSkimmerPanel::setDeepCwInfo(bool available, const std::string& why,
+                                     bool canFetch) {
+  deepCwAvailable_ = available;
   decoder_->setEnabled(available);
   decoder_->setToolTip(
       available ? QStringLiteral(
@@ -354,7 +363,21 @@ void QtCwSkimmerPanel::setDeepCwInfo(bool available, const std::string& why) {
                       "but its text trails the audio by a couple of seconds.")
                 : QStringLiteral("DeepCW is unavailable: ") +
                       QString::fromStdString(why));
+  download_->setVisible(canFetch);
+  download_->setToolTip(
+      (available ? QString()
+                 : QStringLiteral("DeepCW is unavailable: ") +
+                       QString::fromStdString(why) + QStringLiteral(".\n")) +
+      QStringLiteral("Fetch the latest DeepCW model from github.com/e04/deepcw-engine (about 1.2 MB, MIT licence). It is installed for this user only and replaces the one shipped with xlog2 if it is newer."));
+  setDeepCwDownloading(false);
   if (!available) setDeepCw(false);
+}
+
+void QtCwSkimmerPanel::setDeepCwDownloading(bool on) {
+  download_->setEnabled(!on);
+  download_->setText(on ? QStringLiteral("Checking…")
+                        : deepCwAvailable_ ? QStringLiteral("Update model")
+                                           : QStringLiteral("Download model"));
 }
 
 void QtCwSkimmerPanel::setCallDbInfo(bool loaded, std::size_t count) {

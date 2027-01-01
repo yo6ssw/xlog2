@@ -547,7 +547,7 @@ Differences in DeepCW mode:
 ### 10.2 The model
 
 `model_narrow.onnx` (1.2 MB, bundled in `data/deepcw/`, installed by `xlog2-data`
-to `share/xlog2/deepcw/`, located with `geo::dataFilePath`). It is the upstream
+to `share/xlog2/deepcw/`, located with `geo::dataFilePaths`). It is the upstream
 "narrow-band model for multi-channel decoding": the input is a spectrogram of
 **three 12.5 Hz bins with the carrier in the middle one** (nominally 787.5 / 800
 / 812.5 Hz of 3200 Hz audio, 256-point Hann window = 80 ms, hop 48 = 15 ms),
@@ -558,10 +558,37 @@ rows (30 ms). Time and batch axes are dynamic. `Model::load` reads the
 `.onnx.json` metadata and refuses a model whose geometry differs from what the
 feature extractor produces.
 
+**Updating the model.** The bundled copy is pinned to one upstream commit (see
+`THIRD_PARTY.md`). To pick up a newer model without waiting for an xlog2
+release, both skimmer panels have an **Update model** button beside the Decoder
+selector (labelled *Download model* if no model is installed at all; hidden in
+builds without ONNX Runtime). It runs `deepcw::ModelFetcher`
+(`src/core/services/DeepCwModelFetcher.{h,cpp}`), which on a worker thread:
+
+1. resolves the tip of upstream's default branch to a commit (GitHub API; falls
+   back to the moving `HEAD` ref if the API is unreachable) and downloads the
+   model, its `.json` metadata and its `LICENSE` from that commit with libcurl;
+2. stops there, writing nothing, if they are byte-identical to the model already
+   in use ("already the latest");
+3. otherwise stages them and **test-loads** the model with `Model::load` —
+   there is no checksum to pin for "latest", so the gate is that this build can
+   actually run it (metadata geometry + ONNX session). A model that fails is
+   discarded and the current one stays in use;
+4. moves the files (the `.onnx` last) into `$XDG_DATA_HOME/xlog2/deepcw/`, plus
+   a `VERSION` file holding the commit.
+
+The shell then reloads the model — no restart — and reports the outcome in the
+status bar. The per-user copy takes precedence over the shipped one;
+`CwSkimmer::loadDefaultDeepCwModel` tries each copy in order and skips one that
+fails to load, so a stale per-user model can never hide a usable shipped one
+after an xlog2 upgrade. Delete the directory to return to the shipped model.
+Headless: `xlog2-cwdecode --fetch-model`.
+
 It runs through **ONNX Runtime**, an optional build dependency
 (`-DXLOG_DEEPCW=ON`, pkg-config `libonnxruntime`). Without it the decoder
 compiles to a stub, `loadDeepCwModel` fails, and both panels grey the selector
-out with the reason as its tooltip; a stored `decoder = deepcw` then quietly
+out with the reason as its tooltip (and offer no model update, since a model
+alone would not help); a stored `decoder = deepcw` then quietly
 runs classic (the setting is left alone).
 
 ### 10.3 Features: straight from the channel's baseband

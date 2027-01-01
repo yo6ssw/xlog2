@@ -21,6 +21,7 @@
 #include "IMainView.h"
 #include "LogbookSync.h"
 #include "Lotw.h"
+#include "DeepCwModelFetcher.h"
 #include "MainPresenter.h"
 #include "MapPanel.h"
 #include "Qrz.h"
@@ -52,6 +53,10 @@ class MainWindow : public Gtk::ApplicationWindow, public IMainView {
   bool startQrzLookup(const std::string& callsign) override;
 
  private:
+  // (Re)load the DeepCW model from the standard data locations and update
+  // the skimmer panel; `note` replaces the reason shown when it is missing.
+  void loadDeepCwModel(const std::string& note = {});
+
   void buildActions();
   Glib::RefPtr<Gio::Menu> buildMenuModel();
 
@@ -186,6 +191,7 @@ class MainWindow : public Gtk::ApplicationWindow, public IMainView {
   UdpListener listener_;
   RigController rig_;
   LotwClient lotw_;
+  deepcw::ModelFetcher deepCwFetcher_;  // fetches the latest DeepCW model
   QrzClient qrz_;
   CwKeyer keyer_;
   DxCluster cluster_;

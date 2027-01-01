@@ -149,6 +149,11 @@ CwSkimmerPanel::CwSkimmerPanel() : Gtk::Box(Gtk::Orientation::VERTICAL) {
     if (!updatingDecoder_) signalDeepCw_.emit(decoder_->get_selected() == 1);
   });
   decBox->append(*decoder_);
+  // Shown when this build can run a model (see setDeepCwInfo).
+  download_ = Gtk::make_managed<Gtk::Button>("Update model");
+  download_->set_visible(false);
+  download_->signal_clicked().connect([this]() { signalDownloadModel_.emit(); });
+  decBox->append(*download_);
   append(*decBox);
 
   // --- decode list: store -> selection -> view ---------------------------
@@ -462,13 +467,26 @@ void CwSkimmerPanel::setDeepCw(bool on) {
   updatingDecoder_ = false;
 }
 
-void CwSkimmerPanel::setDeepCwInfo(bool available, const std::string& why) {
+void CwSkimmerPanel::setDeepCwInfo(bool available, const std::string& why,
+                                   bool canFetch) {
+  deepCwAvailable_ = available;
   decoder_->set_sensitive(available);
   decoder_->set_tooltip_text(
       available ? "Classic decodes instantly; DeepCW copies weaker signals "
                   "but its text trails the audio by a couple of seconds."
                 : "DeepCW is unavailable: " + why);
+  download_->set_visible(canFetch);
+  download_->set_tooltip_text(
+      (available ? std::string() : "DeepCW is unavailable: " + why + ".\n") +
+      "Fetch the latest DeepCW model from github.com/e04/deepcw-engine (about 1.2 MB, MIT licence). It is installed for this user only and replaces the one shipped with xlog2 if it is newer.");
+  setDeepCwDownloading(false);
   if (!available) setDeepCw(false);
+}
+
+void CwSkimmerPanel::setDeepCwDownloading(bool on) {
+  download_->set_sensitive(!on);
+  download_->set_label(on ? "Checking…"
+                          : deepCwAvailable_ ? "Update model" : "Download model");
 }
 
 void CwSkimmerPanel::setCallDbInfo(bool loaded, std::size_t count) {

@@ -204,6 +204,11 @@ name derived via `bands::forFrequencyMHz`), dates are `DD Mon YYYY`, and
   channel over a sliding ≤12 s window, blends overlapping posteriors (a port of
   the reference `PosteriorStitcher`), and surfaces only *committed* text, 2–3 s
   behind the audio. The model (`data/deepcw/`, MIT) ships in `xlog2-data`.
+  The panels' *Update model* button runs `deepcw::ModelFetcher`
+  (`DeepCwModelFetcher.*`): it fetches the latest upstream model, test-loads it
+  (there is no checksum to pin for "latest") and installs it into
+  `$XDG_DATA_HOME/xlog2/deepcw/`, which `CwSkimmer::loadDefaultDeepCwModel`
+  prefers to the shipped copy (falling back to it if the per-user one fails).
   **`xlog2-cwdecode`** (`src/tools/CwDecode.cpp`) runs a WAV through the skimmer
   with either decoder — the regression/A-B harness.
   **Full design reference: `docs/cw-skimmer-decoder.md`** (pipeline, every tuning

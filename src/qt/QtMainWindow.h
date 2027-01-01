@@ -14,6 +14,7 @@
 #include "IMainView.h"
 #include "LogbookSync.h"
 #include "Lotw.h"
+#include "DeepCwModelFetcher.h"
 #include "MainPresenter.h"
 #include "Qrz.h"
 #include "QrzPeer.h"
@@ -53,6 +54,10 @@ class QtMainWindow : public QMainWindow, public IMainView {
   bool startQrzLookup(const std::string& callsign) override;
 
  private:
+  // (Re)load the DeepCW model from the standard data locations and update
+  // the skimmer panel; `note` replaces the reason shown when it is missing.
+  void loadDeepCwModel(const std::string& note = {});
+
   void buildMenus();
   QtLogPage* addPage(QtLogPage* page, const QString& label);
   QtLogPage* currentPage() const;
@@ -131,6 +136,7 @@ class QtMainWindow : public QMainWindow, public IMainView {
   UdpListener listener_;
   RigController rig_;
   LotwClient lotw_;
+  deepcw::ModelFetcher deepCwFetcher_;  // fetches the latest DeepCW model
   QrzClient qrz_;
   CwKeyer keyer_;
   DxCluster cluster_;

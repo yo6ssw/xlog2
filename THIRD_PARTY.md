@@ -18,7 +18,10 @@ unmodified from deepcw-engine commit `79104fbe1ea0abd09eb27c6ebf9c6bab364d0d7f`
 (sha256 `fc80c4baec72d756af1dbce9b70357a731b0b1a6b8306815bcfc61b6403c46e5`); its
 licence is `data/deepcw/LICENSE`. `src/core/services/DeepCwDecoder.cpp` contains
 a C++ port of that repository's reference streaming decoder
-(`examples/python/decode_morse.py`), under the same MIT licence.
+(`examples/python/decode_morse.py`), under the same MIT licence. The skimmer
+panel's *Update model* button (or `xlog2-cwdecode --fetch-model`) can download a
+newer model from the same repository, with its `LICENSE`, into
+`$XDG_DATA_HOME/xlog2/deepcw/`; that copy is not distributed by xlog2.
 
 The `multimaster` submodule is fetched from its public repository; run
 `git clone --recurse-submodules` (or `git submodule update --init --recursive`).

@@ -39,8 +39,17 @@ class CwSkimmerPanel : public Gtk::Box {
   // Decoder choice: false = classic, true = DeepCW (neural).
   void setDeepCw(bool on);
   // Enable the DeepCW choice, or grey the selector out with `why` as its
-  // tooltip when the neural decoder can't be used.
-  void setDeepCwInfo(bool available, const std::string& why);
+  // tooltip when the neural decoder can't be used. `canFetch` shows the button
+  // beside it that fetches the latest upstream model ("Update model", or
+  // "Download model" when none is installed); false when this build has no
+  // ONNX Runtime, where a model would not help.
+  void setDeepCwInfo(bool available, const std::string& why,
+                     bool canFetch = false);
+  // Show the model fetch as in progress (button disabled and relabelled).
+  void setDeepCwDownloading(bool on);
+  sigc::signal<void()>& signalDownloadModel() {
+    return signalDownloadModel_;
+  }  // asked to fetch the DeepCW model
   sigc::signal<void(bool)>& signalDeepCw() {
     return signalDeepCw_;
   }  // picked a decoder
@@ -74,6 +83,8 @@ class CwSkimmerPanel : public Gtk::Box {
   Gtk::Label* snrLabel_ = nullptr;
   Gtk::CheckButton* knownOnly_ = nullptr;
   Gtk::DropDown* decoder_ = nullptr;
+  Gtk::Button* download_ = nullptr;  // fetch the latest DeepCW model
+  bool deepCwAvailable_ = false;     // picks the button's label
   bool updatingDecoder_ = false;
   bool updatingGate_ = false;  // suppress emission during a programmatic set
   bool updatingSnr_ = false;
@@ -93,6 +104,7 @@ class CwSkimmerPanel : public Gtk::Box {
   sigc::signal<void(int)> signalMinSnr_;
   sigc::signal<void(bool)> signalKnownOnly_;
   sigc::signal<void(bool)> signalDeepCw_;
+  sigc::signal<void()> signalDownloadModel_;
 
   // Waterfall pixel history (cols_ wide, kHistory tall; RGB24, newest at top).
   static constexpr int kHistory = 400;
